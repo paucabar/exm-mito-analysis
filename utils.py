@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 import tifffile
 from skimage.measure import regionprops_table
+from skimage.morphology import skeletonize
 
 
 # ---------------------------------------------------------------------------
@@ -80,6 +81,137 @@ def extract_features(
 
 
 # ---------------------------------------------------------------------------
+# Skeleton feature extraction
+# ---------------------------------------------------------------------------
+
+def extract_skeleton_features(
+    labels: np.ndarray,
+    scale_zyx: tuple[float, float, float],
+    min_branch_um: float = 0.0,
+) -> pd.DataFrame:
+    """
+    Compute per-label skeleton morphometrics using Lee skeletonization + skan.
+
+    Short endpoint branches (types 1 and 2) shorter than *min_branch_um* are
+    pruned before computing statistics to reduce overbranching artefacts.
+
+    Returns a DataFrame with columns:
+        label, skeleton_length_um, n_branches,
+        mean_branch_length_um, max_branch_length_um
+    Labels that fail skeletonization are returned with NaN values.
+    """
+    records = []
+    label_ids = np.unique(labels)
+    label_ids = label_ids[label_ids > 0]
+
+    for lid in label_ids:
+        mask = labels == lid
+
+        # Crop to bounding box + 1-voxel padding (avoids border skeletonisation artefacts)
+        coords = np.argwhere(mask)
+        lo = np.maximum(coords.min(axis=0) - 1, 0)
+        hi = np.minimum(coords.max(axis=0) + 2, np.array(mask.shape))
+        slices = tuple(slice(int(l), int(h)) for l, h in zip(lo, hi))
+        crop = mask[slices]
+
+        skel = skeletonize(crop)
+        if not skel.any():
+            records.append(_empty_skel_record(lid))
+            continue
+
+        try:
+            import skan
+            skel_obj = skan.Skeleton(skel, spacing=scale_zyx)
+            summary = skan.summarize(skel_obj)
+        except Exception:
+            records.append(_empty_skel_record(lid))
+            continue
+
+        if len(summary) == 0:
+            records.append(_empty_skel_record(lid))
+            continue
+
+        # Prune short endpoint branches to reduce overbranching noise
+        if min_branch_um > 0:
+            is_endpoint = summary["branch-type"].isin([1, 2])
+            summary = summary[~is_endpoint | (summary["branch-distance"] >= min_branch_um)]
+
+        if len(summary) == 0:
+            records.append(_empty_skel_record(lid))
+            continue
+
+        dist = summary["branch-distance"]
+        records.append({
+            "label":                  lid,
+            "skeleton_length_um":     float(dist.sum()),
+            "n_branches":             int(len(dist)),
+            "mean_branch_length_um":  float(dist.mean()),
+            "max_branch_length_um":   float(dist.max()),
+        })
+
+    return pd.DataFrame(records)
+
+
+def _empty_skel_record(lid: int) -> dict:
+    return {
+        "label":                  lid,
+        "skeleton_length_um":     float("nan"),
+        "n_branches":             float("nan"),
+        "mean_branch_length_um":  float("nan"),
+        "max_branch_length_um":   float("nan"),
+    }
+
+
+def build_skeleton_volume(
+    labels: np.ndarray,
+    min_branch_um: float = 0.0,
+    scale_zyx: tuple[float, float, float] | None = None,
+) -> np.ndarray:
+    """
+    Return a boolean volume with the combined Lee skeleton of all labels.
+
+    Uses the same per-label cropping as extract_skeleton_features.
+    If *min_branch_um* > 0 and *scale_zyx* is provided, short endpoint
+    branches are pruned before writing back to the volume.
+    """
+    out = np.zeros(labels.shape, dtype=bool)
+    label_ids = np.unique(labels)
+    label_ids = label_ids[label_ids > 0]
+
+    do_prune = min_branch_um > 0 and scale_zyx is not None
+
+    for lid in label_ids:
+        mask = labels == lid
+        coords = np.argwhere(mask)
+        lo = np.maximum(coords.min(axis=0) - 1, 0)
+        hi = np.minimum(coords.max(axis=0) + 2, np.array(mask.shape))
+        slices = tuple(slice(int(l), int(h)) for l, h in zip(lo, hi))
+        crop = mask[slices]
+
+        skel = skeletonize(crop)
+        if not skel.any():
+            continue
+
+        if do_prune:
+            try:
+                import skan
+                skel_obj = skan.Skeleton(skel, spacing=scale_zyx)
+                summary = skan.summarize(skel_obj)
+                is_endpoint = summary["branch-type"].isin([1, 2])
+                to_remove = summary[is_endpoint & (summary["branch-distance"] < min_branch_um)]
+                for _, row in to_remove.iterrows():
+                    path_coords = skel_obj.path_coordinates(int(row["skeleton-id"]))
+                    for c in path_coords.astype(int):
+                        skel[tuple(c)] = False
+            except Exception:
+                pass  # fall back to unpruned skeleton for this label
+
+        out[slices] |= skel
+
+    return out
+
+
+# ---------------------------------------------------------------------------
 # Colormap volume builder
 # ---------------------------------------------------------------------------
 
@@ -132,6 +264,28 @@ def feature_label_colors(
     norm = mcolors.Normalize(vmin=vals.min(), vmax=vals.max())
     cmap = mcm.get_cmap(colormap)
     return {int(lid): cmap(norm(v)) for lid, v in zip(ids, vals)}
+
+
+def save_colorbar(
+    path: str | Path,
+    vmin: float,
+    vmax: float,
+    cmap_name: str,
+    feature_label: str,
+    figsize: tuple[float, float] = (0.6, 3.0),
+) -> None:
+    """Save a standalone vertical colorbar as a PNG."""
+    import matplotlib.pyplot as plt
+    from matplotlib.colorbar import ColorbarBase
+
+    fig, ax = plt.subplots(figsize=figsize)
+    norm = mcolors.Normalize(vmin=vmin, vmax=vmax)
+    cb = ColorbarBase(ax, cmap=mcm.get_cmap(cmap_name), norm=norm, orientation="vertical")
+    cb.set_label(feature_label, fontsize=8)
+    cb.ax.tick_params(labelsize=7)
+    fig.tight_layout()
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
 
 
 def transparent_colormap(base_name: str):
