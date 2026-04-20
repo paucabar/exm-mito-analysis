@@ -88,18 +88,31 @@ def extract_skeleton_features(
     labels: np.ndarray,
     scale_zyx: tuple[float, float, float],
     min_branch_um: float = 0.0,
+    xy_downsample: int = 1,
 ) -> pd.DataFrame:
     """
     Compute per-label skeleton morphometrics using Lee skeletonization + skan.
 
+    If *xy_downsample* > 1, each per-label crop is downsampled in XY by that
+    factor (nearest-neighbour) before skeletonisation. The scale passed to skan
+    is adjusted accordingly so branch lengths are still returned in physical µm.
+    Downsampling reduces overbranching on irregular surfaces without affecting
+    the output units.
+
     Short endpoint branches (types 1 and 2) shorter than *min_branch_um* are
-    pruned before computing statistics to reduce overbranching artefacts.
+    pruned before computing statistics.
 
     Returns a DataFrame with columns:
         label, skeleton_length_um, n_branches,
         mean_branch_length_um, max_branch_length_um
     Labels that fail skeletonization are returned with NaN values.
     """
+    scale_skel = (
+        scale_zyx[0],
+        scale_zyx[1] * xy_downsample,
+        scale_zyx[2] * xy_downsample,
+    ) if xy_downsample > 1 else scale_zyx
+
     records = []
     label_ids = np.unique(labels)
     label_ids = label_ids[label_ids > 0]
@@ -114,6 +127,9 @@ def extract_skeleton_features(
         slices = tuple(slice(int(l), int(h)) for l, h in zip(lo, hi))
         crop = mask[slices]
 
+        if xy_downsample > 1:
+            crop = crop[:, ::xy_downsample, ::xy_downsample]
+
         skel = skeletonize(crop)
         if not skel.any():
             records.append(_empty_skel_record(lid))
@@ -121,7 +137,7 @@ def extract_skeleton_features(
 
         try:
             import skan
-            skel_obj = skan.Skeleton(skel, spacing=scale_zyx)
+            skel_obj = skan.Skeleton(skel, spacing=scale_skel)
             summary = skan.summarize(skel_obj)
         except Exception:
             records.append(_empty_skel_record(lid))
@@ -166,25 +182,34 @@ def build_skeleton_volume(
     labels: np.ndarray,
     min_branch_um: float = 0.0,
     scale_zyx: tuple[float, float, float] | None = None,
+    xy_downsample: int = 1,
 ) -> np.ndarray:
     """
-    Return a boolean volume with the combined Lee skeleton of all labels.
+    Return a boolean skeleton volume in downsampled XY space.
 
-    Uses the same per-label cropping as extract_skeleton_features.
-    If *min_branch_um* > 0 and *scale_zyx* is provided, short endpoint
-    branches are pruned before writing back to the volume.
+    If *xy_downsample* > 1, labels are downsampled in XY before skeletonisation
+    and the output shape is (Z, Y//xy_downsample, X//xy_downsample). Add this
+    volume to napari with scale=(sz, sy*D, sx*D) so it displays at the correct
+    physical size.
     """
-    out = np.zeros(labels.shape, dtype=bool)
-    label_ids = np.unique(labels)
+    scale_skel = (
+        scale_zyx[0],
+        scale_zyx[1] * xy_downsample,
+        scale_zyx[2] * xy_downsample,
+    ) if (scale_zyx is not None and xy_downsample > 1) else scale_zyx
+
+    labels_work = labels[:, ::xy_downsample, ::xy_downsample] if xy_downsample > 1 else labels
+    out = np.zeros(labels_work.shape, dtype=bool)
+    label_ids = np.unique(labels_work)
     label_ids = label_ids[label_ids > 0]
 
-    do_prune = min_branch_um > 0 and scale_zyx is not None
+    do_prune = min_branch_um > 0 and scale_skel is not None
 
     for lid in label_ids:
-        mask = labels == lid
+        mask = labels_work == lid
         coords = np.argwhere(mask)
         lo = np.maximum(coords.min(axis=0) - 1, 0)
-        hi = np.minimum(coords.max(axis=0) + 2, np.array(mask.shape))
+        hi = np.minimum(coords.max(axis=0) + 2, np.array(labels_work.shape))
         slices = tuple(slice(int(l), int(h)) for l, h in zip(lo, hi))
         crop = mask[slices]
 
@@ -195,7 +220,7 @@ def build_skeleton_volume(
         if do_prune:
             try:
                 import skan
-                skel_obj = skan.Skeleton(skel, spacing=scale_zyx)
+                skel_obj = skan.Skeleton(skel, spacing=scale_skel)
                 summary = skan.summarize(skel_obj)
                 is_endpoint = summary["branch-type"].isin([1, 2])
                 to_remove = summary[is_endpoint & (summary["branch-distance"] < min_branch_um)]
@@ -204,7 +229,7 @@ def build_skeleton_volume(
                     for c in path_coords.astype(int):
                         skel[tuple(c)] = False
             except Exception:
-                pass  # fall back to unpruned skeleton for this label
+                pass
 
         out[slices] |= skel
 
