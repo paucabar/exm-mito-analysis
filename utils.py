@@ -212,6 +212,59 @@ def build_skeleton_volume(
 
 
 # ---------------------------------------------------------------------------
+# Multi-organelle semantic volume
+# ---------------------------------------------------------------------------
+
+def build_semantic_volume(
+    organelle_masks: list[tuple[np.ndarray, int]],
+) -> np.ndarray:
+    """
+    Build an integer label volume where each organelle type has a fixed semantic value.
+
+    Parameters
+    ----------
+    organelle_masks :
+        List of (mask_array, semantic_value) pairs. Masks are applied in order;
+        later entries overwrite earlier ones where they overlap.
+    """
+    shape = organelle_masks[0][0].shape
+    out = np.zeros(shape, dtype=np.uint8)
+    for mask, value in organelle_masks:
+        out[mask.astype(bool)] = value
+    return out
+
+
+def compute_nucleus_distances(
+    labels: np.ndarray,
+    nucleus_mask: np.ndarray,
+    scale_zyx: tuple[float, float, float],
+) -> pd.DataFrame:
+    """
+    Compute the minimum surface distance from each label to the nucleus.
+
+    Uses EDT on the inverted nucleus mask so every voxel outside the nucleus
+    holds its distance to the nearest nucleus surface voxel. Per-label minimum
+    is the closest point of that mitochondrion to the nucleus surface.
+
+    Returns a DataFrame with columns: label, dist_to_nucleus_um.
+    """
+    from scipy.ndimage import distance_transform_edt
+
+    dist_map = distance_transform_edt(
+        ~nucleus_mask.astype(bool), sampling=scale_zyx
+    )
+
+    label_ids = np.unique(labels)
+    label_ids = label_ids[label_ids > 0]
+
+    records = [
+        {"label": int(lid), "dist_to_nucleus_um": float(dist_map[labels == lid].min())}
+        for lid in label_ids
+    ]
+    return pd.DataFrame(records)
+
+
+# ---------------------------------------------------------------------------
 # Colormap volume builder
 # ---------------------------------------------------------------------------
 
