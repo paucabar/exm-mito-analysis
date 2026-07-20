@@ -12,6 +12,7 @@ import matplotlib.colors as mcolors
 import numpy as np
 import pandas as pd
 import tifffile
+from skimage.measure import label as connected_components
 from skimage.measure import regionprops_table
 from skimage.morphology import skeletonize
 
@@ -27,6 +28,25 @@ def load_data(
     image = tifffile.imread(image_path)
     labels = tifffile.imread(labels_path)
     return image, labels
+
+
+def load_semantic_sample(sample_dir: str | Path) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Load a sample exported by ``data_tom20/prepare_exmseg_data.py``:
+    ``image.tif`` + ``labels/mito.tif`` + ``labels/nucleus.tif`` (binary masks,
+    not instance labels — mitochondria need connected-component labelling
+    before per-object feature extraction).
+    """
+    sample_dir = Path(sample_dir)
+    image = tifffile.imread(sample_dir / "image.tif")
+    mito_mask = tifffile.imread(sample_dir / "labels" / "mito.tif").astype(bool)
+    nucleus_mask = tifffile.imread(sample_dir / "labels" / "nucleus.tif").astype(bool)
+    return image, mito_mask, nucleus_mask
+
+
+def label_instances(mask: np.ndarray) -> np.ndarray:
+    """Connected-component labelling — turns a binary organelle mask into per-object instance labels."""
+    return connected_components(mask)
 
 
 def read_imagej_scale(image_path: str | Path) -> tuple[float, float]:
@@ -411,20 +431,37 @@ def make_rotation_animation(
     path: str | Path,
     n_frames: int = 120,
     elevation: float = -20.0,
+    azimuth: float = 45.0,
     tilt: float = 0.0,
     fps: int = 24,
+    sweep_axis: str = "azimuth",
 ) -> None:
     """
-    Record a full 360° azimuth rotation and write a GIF or MP4.
+    Record a full 360° rotation and write a GIF or MP4.
+
+    Parameters
+    ----------
+    sweep_axis :
+        ``"azimuth"`` (default) — turntable rotation around the vertical axis.
+        ``"elevation"`` — rolls over the top/bottom, sweeping the vertical angle.
+        The complementary angle is held fixed at its parameter value.
+    azimuth :
+        Fixed azimuth (degrees) used when sweep_axis="elevation".
+    elevation :
+        Fixed elevation (degrees) used when sweep_axis="azimuth".
 
     Output format is inferred from the file extension.
     """
     frames = []
-    for azimuth in np.linspace(0, 360, n_frames, endpoint=False):
-        viewer.camera.angles = (tilt, elevation, float(azimuth))
+    angles = np.linspace(0, 360, n_frames, endpoint=False)
+    for angle in angles:
+        if sweep_axis == "elevation":
+            viewer.camera.angles = (tilt, float(angle), azimuth)
+        else:
+            viewer.camera.angles = (tilt, elevation, float(angle))
         frames.append(viewer.screenshot(canvas_only=True))
     _write_animation(frames, Path(path), fps)
-    print(f"Rotation animation → {path}")
+    print(f"Rotation animation ({sweep_axis} sweep) → {path}")
 
 
 def make_story_animation(
