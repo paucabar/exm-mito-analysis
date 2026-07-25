@@ -79,7 +79,16 @@ print(f"Output : {OUTPUT_DIR}")
 _semantic_sample_dir = SEMANTIC_DIR / SAMPLE_NAME
 if _semantic_sample_dir.exists():
     image, mito_mask, nucleus = load_semantic_sample(_semantic_sample_dir)
-    labels = label_instances(mito_mask)
+    _mito_instances_path = _semantic_sample_dir / "labels" / "mito_instances.tif"
+    if _mito_instances_path.exists():
+        # Precomputed instance labels (e.g. exmseg-2d's border-removal +
+        # watershed-reclaim instantiation, run once across the full Z-stack so
+        # instance IDs are consistent across slices) -- use directly instead
+        # of re-deriving instances via a naive 3D connected-components pass.
+        labels = tifffile.imread(_mito_instances_path)
+        print(f"Using precomputed instance labels: {_mito_instances_path.name}")
+    else:
+        labels = label_instances(mito_mask)
     _scale_source = _semantic_sample_dir / "image.tif"
 else:
     image, labels = load_data(
