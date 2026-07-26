@@ -21,6 +21,13 @@ KEEP_VIEWER_OPEN = os.environ.get("MITO_RENDER_HEADLESS") != "1"
 EXPANSION_FACTOR = 4.0
 SKEL_DOWNSAMPLE  = 4
 MIN_VOLUME_UM3   = 0.005
+MIN_NUCLEUS_VOLUME_UM3 = 3.0  # ~300,000 voxels at native ExM scale. Calibrated
+# against real GT nucleus annotations (2026-07-26): smallest real nucleus across
+# 3 annotated volumes was 2.41M voxels/solidity>=0.767; largest noise blob seen
+# in real predictions was 122K voxels/solidity<=0.702 -- a ~20x volume gap and a
+# clean solidity gap. This sits with margin below the smallest known real value
+# (favouring false positives over false negatives) but above all observed noise.
+MIN_NUCLEUS_SOLIDITY = 0.7  # second, independent filter -- see filter_nucleus_by_volume
 MAX_ELONGATION   = 20.0
 MIN_BRANCH_UM    = 0.1
 # ─────────────────────────────────────────────────────────────────────────────
@@ -44,6 +51,7 @@ from utils import (
     compute_nucleus_distances,
     extract_features,
     extract_skeleton_features,
+    filter_nucleus_by_volume,
     label_instances,
     load_data,
     load_semantic_sample,
@@ -88,7 +96,10 @@ if _semantic_sample_dir.exists():
         labels = tifffile.imread(_mito_instances_path)
         print(f"Using precomputed instance labels: {_mito_instances_path.name}")
     else:
-        labels = label_instances(mito_mask)
+        # Auto-detect a border-aware mito export (values 0/1/2 = bg/interior/
+        # border) vs a plain binary mask (values 0/1 only) from the data
+        # itself, rather than needing a separate per-sample config flag.
+        labels = label_instances(mito_mask, has_border=bool(mito_mask.max() > 1))
     _scale_source = _semantic_sample_dir / "image.tif"
 else:
     image, labels = load_data(
@@ -110,10 +121,13 @@ SCALE_ZYX_SKEL = (
     SCALE_ZYX[2] * SKEL_DOWNSAMPLE,
 )
 
+_nucleus_voxels_before = int(nucleus.sum())
+nucleus = filter_nucleus_by_volume(nucleus, SCALE_ZYX, MIN_NUCLEUS_VOLUME_UM3, MIN_NUCLEUS_SOLIDITY)
+
 print(f"Scale  : xy={_xy_pixel_um:.5f} µm/px, z={_z_spacing_um:.5f} µm/slice (read from {_scale_source.name})")
 print(f"Image  : {image.shape}  dtype={image.dtype}  range=[{image.min():.3f}, {image.max():.3f}]")
 print(f"Labels : {labels.shape}  dtype={labels.dtype}")
-print(f"Nucleus: {nucleus.shape}  voxels={nucleus.sum()}")
+print(f"Nucleus: {nucleus.shape}  voxels={nucleus.sum()} (was {_nucleus_voxels_before} before volume filter)")
 print(f"Objects: {int(labels.max())}  (label ids 1–{int(labels.max())})")
 
 # ── 2 · Feature extraction ────────────────────────────────────────────────────

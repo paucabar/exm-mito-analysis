@@ -13,8 +13,9 @@ import numpy as np
 import pandas as pd
 import tifffile
 from skimage.measure import label as connected_components
-from skimage.measure import regionprops_table
+from skimage.measure import regionprops, regionprops_table
 from skimage.morphology import skeletonize
+from skimage.segmentation import watershed
 
 
 # ---------------------------------------------------------------------------
@@ -33,20 +34,174 @@ def load_data(
 def load_semantic_sample(sample_dir: str | Path) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Load a sample exported by ``data_tom20/prepare_exmseg_data.py``:
-    ``image.tif`` + ``labels/mito.tif`` + ``labels/nucleus.tif`` (binary masks,
-    not instance labels — mitochondria need connected-component labelling
-    before per-object feature extraction).
+    ``image.tif`` + ``labels/mito.tif`` + ``labels/nucleus.tif``.
+
+    ``mito_mask`` is returned as its raw semantic values (uint8), NOT bool-cast
+    — a plain binary export only ever contains {0, 1} so downstream code that
+    treats it as boolean is unaffected, but a border-aware mito export (values
+    {0, 1, 2} = background/interior/border) needs the border value preserved
+    for ``label_instances(..., has_border=True)`` to work. ``nucleus_mask`` has
+    no border concept and is bool-cast as before.
     """
     sample_dir = Path(sample_dir)
     image = tifffile.imread(sample_dir / "image.tif")
-    mito_mask = tifffile.imread(sample_dir / "labels" / "mito.tif").astype(bool)
+    mito_mask = tifffile.imread(sample_dir / "labels" / "mito.tif")
     nucleus_mask = tifffile.imread(sample_dir / "labels" / "nucleus.tif").astype(bool)
     return image, mito_mask, nucleus_mask
 
 
-def label_instances(mask: np.ndarray) -> np.ndarray:
-    """Connected-component labelling — turns a binary organelle mask into per-object instance labels."""
-    return connected_components(mask)
+def label_instances(semantic: np.ndarray, has_border: bool = False) -> np.ndarray:
+    """Connected-component labelling — turns a semantic organelle mask into per-object instance labels.
+
+    has_border=False (default): plain CC on `semantic` treated as a binary
+    mask (any nonzero = foreground) — unchanged behaviour for a plain binary
+    mito/nucleus mask.
+
+    has_border=True: `semantic` must use the exmseg2d value convention
+    (1=interior, 2=border). CC runs on the interior-only mask — this is what
+    actually separates touching/adjacent organelles, since their shared
+    border (drawn centered on the true annotation edge) creates a real pixel
+    gap between interiors that a naive CC on the whole mask would merge
+    across. Border pixels are then reclaimed via watershed expansion of the
+    CC-labeled interior seeds into interior+border, so final masks aren't
+    artificially eroded by the border's removal.
+
+    Logic duplicated from `exmseg2d/exmseg2d/utils/instantiation.py`
+    (dimension-agnostic — already proven correct on full 3D volumes, not just
+    2D slices) rather than adding an exmseg2d package dependency here.
+    """
+    if not has_border:
+        return connected_components(semantic > 0)
+
+    interior_mask = semantic == 1
+    border_mask = semantic == 2
+
+    seeds = connected_components(interior_mask)
+    if seeds.max() == 0:
+        return seeds  # nothing detected at all
+
+    reclaim_mask = interior_mask | border_mask
+    return watershed(np.zeros_like(seeds, dtype=np.float32), markers=seeds, mask=reclaim_mask)
+
+
+def filter_nucleus_by_volume(
+    nucleus_mask: np.ndarray,
+    scale_zyx: tuple[float, float, float],
+    min_volume_um3: float,
+    min_solidity: float | None = 0.7,
+) -> np.ndarray:
+    """
+    Remove noise blobs from a binary nucleus prediction, keeping only
+    connected components at or above `min_volume_um3` AND (if `min_solidity`
+    is set) `min_solidity`.
+
+    Unlike mito, nuclei aren't expected to touch, so this is a plain CC (no
+    border/reclaim logic). Calibrated against real ground-truth nucleus
+    annotations (2026-07-26): the smallest real nucleus across 3 annotated
+    volumes was 2.41M voxels with solidity >=0.767, while segmentation-noise
+    blobs observed in real predictions topped out at 122K voxels (solidity
+    <=0.702) -- a ~20x volume gap and a clean solidity gap. `min_volume_um3`
+    should sit well below the smallest known real value (favouring false
+    positives over false negatives, per instruction) but above the largest
+    observed noise blob.
+
+    Solidity (volume / convex-hull volume) is a good second, independent
+    signal: cutting a real (roughly ellipsoidal, convex) nucleus at the image
+    edge still leaves a convex -- i.e. high-solidity -- partial shape, so a
+    genuine nucleus that's only partially in frame is NOT penalised by this,
+    while irregular noise blobs are. Solidity is only computed for candidates
+    that already clear the volume floor (convex-hull computation is
+    expensive on large 3D objects), so this stays fast even though real
+    nucleus counts are typically just 1-3 per volume.
+    """
+    labels = connected_components(nucleus_mask)
+    if labels.max() == 0:
+        return nucleus_mask
+    voxel_volume_um3 = scale_zyx[0] * scale_zyx[1] * scale_zyx[2]
+    sizes = np.bincount(labels.ravel())
+    keep = np.zeros(labels.max() + 1, dtype=bool)
+    keep[1:] = sizes[1:] * voxel_volume_um3 >= min_volume_um3
+
+    if min_solidity is not None:
+        for region in regionprops(labels):
+            if keep[region.label] and region.solidity < min_solidity:
+                keep[region.label] = False
+
+    return keep[labels]
+
+
+def stack_zslice_export(labels_dir: str | Path, sample_name: str) -> np.ndarray:
+    """
+    Stack a QuPath per-Z-slice semantic export (e.g. from
+    export_semantic_labels_cells.groovy) into one 3D volume.
+
+    Expects files named "<sample_name>_z###.ome.tif" in labels_dir, sorted by
+    the zero-padded slice index. Same convention used throughout this project
+    (prepare_exmseg_data.py, exmseg's prepare_organelle_zstack_data.py).
+    """
+    import re
+
+    labels_dir = Path(labels_dir)
+    slice_re = re.compile(rf"^{re.escape(sample_name)}_z(\d+)\.ome\.tif$")
+    slice_files = sorted(
+        (f for f in labels_dir.glob(f"{sample_name}_z*.ome.tif") if slice_re.match(f.name)),
+        key=lambda f: int(slice_re.match(f.name).group(1)),
+    )
+    if not slice_files:
+        raise FileNotFoundError(f"No '{sample_name}_z###.ome.tif' files found in {labels_dir}")
+    return np.stack([tifffile.imread(str(f)) for f in slice_files], axis=0)
+
+
+def assign_instances_to_cells(
+    instance_labels: np.ndarray,
+    cell_mask: np.ndarray,
+) -> tuple[np.ndarray, dict[int, int]]:
+    """
+    Filter an instance-labeled organelle volume (mito or nucleus) down to
+    instances that mostly belong to an annotated "valid cell" region.
+
+    `cell_mask` uses the export_semantic_labels_cells.groovy convention:
+    0 = background/not inside any annotated cell, 1/2/3/... = Cell1/Cell2/...
+    For each organelle instance, finds which cell_mask value it overlaps the
+    MOST (by voxel count) -- if that's 0 (i.e. the instance mostly sits
+    outside any annotated cell, e.g. a stray/invalid cell or background
+    noise), the instance is dropped entirely rather than kept. This is a
+    majority-overlap rule specifically so an imprecise/loose cell outline
+    doesn't fragment a real organelle that just barely peeks over its edge --
+    only the DOMINANT membership matters, not exact containment.
+
+    Returns
+    -------
+    filtered : instance-labeled volume, same IDs as `instance_labels`, with
+               every instance whose majority overlap is background zeroed out.
+    cell_of  : {instance_id: cell_value} for every instance that WAS kept.
+               Not used for filtering itself, but this is the per-instance
+               cell membership needed for later per-cell spatial metrics.
+    """
+    n_cells = int(cell_mask.max()) + 1  # +1 to include background (value 0)
+    max_instance = int(instance_labels.max())
+    if max_instance == 0:
+        return instance_labels, {}
+
+    combined_idx = instance_labels.ravel().astype(np.int64) * n_cells + cell_mask.ravel().astype(np.int64)
+    joint_counts = np.bincount(combined_idx, minlength=(max_instance + 1) * n_cells)
+    joint_counts = joint_counts.reshape(max_instance + 1, n_cells)
+
+    best_cell_per_instance = joint_counts.argmax(axis=1)
+
+    keep_lut = np.ones(max_instance + 1, dtype=bool)
+    cell_of = {}
+    for iid in range(1, max_instance + 1):
+        if joint_counts[iid].sum() == 0:
+            continue  # this instance id doesn't actually occur
+        best_cell = int(best_cell_per_instance[iid])
+        if best_cell == 0:
+            keep_lut[iid] = False
+        else:
+            cell_of[iid] = best_cell
+
+    filtered = np.where(keep_lut[instance_labels], instance_labels, 0)
+    return filtered, cell_of
 
 
 def read_imagej_scale(image_path: str | Path) -> tuple[float, float]:
