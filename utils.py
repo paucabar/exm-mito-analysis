@@ -12,10 +12,40 @@ import matplotlib.colors as mcolors
 import numpy as np
 import pandas as pd
 import tifffile
+from skimage.measure import block_reduce
 from skimage.measure import label as connected_components
+from skimage.measure import mesh_surface_area, marching_cubes
 from skimage.measure import regionprops, regionprops_table
 from skimage.morphology import skeletonize
 from skimage.segmentation import watershed
+
+
+def check_memory_safety(limit_gb: float | None) -> None:
+    """
+    Raise MemoryError if the current process's resident memory exceeds
+    limit_gb. `limit_gb=None` disables the check entirely.
+
+    Added after a real near-crash: napari/vispy rendering of a ~240M-voxel
+    cell crop (a bounding box that was nearly the whole image frame) drove
+    resident memory from ~9GB to ~52GB within a few minutes, on a 63GB
+    machine, during the screenshot/rotation stages -- close enough to a full
+    system OOM to warrant killing the process. The exact mechanism wasn't
+    reproducible in isolation at moderate synthetic scale (tested: repeated
+    screenshot() calls, repeated layer.data reassignment, camera rotation,
+    and a 1500-unique-instance Labels layer -- none leaked), so rather than
+    keep guessing, long screenshot/rotation/story loops call this every frame
+    to abort cleanly with a clear message well before the OS itself runs out
+    of memory.
+    """
+    if limit_gb is None:
+        return
+    import psutil
+    mem_gb = psutil.Process().memory_info().rss / 1e9
+    if mem_gb > limit_gb:
+        raise MemoryError(
+            f"Resident memory {mem_gb:.1f} GB exceeded safety limit {limit_gb:.1f} GB "
+            "-- aborting before the system runs out of RAM."
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -204,6 +234,58 @@ def assign_instances_to_cells(
     return filtered, cell_of
 
 
+def check_cell_connectivity(cell_mask: np.ndarray) -> dict[int, list[int]]:
+    """
+    QC check: each annotated Cell1/Cell2/... region should be a single
+    connected 3D component (checked at the volume level, not per-2D-slice --
+    a cell can look disconnected in one slice but still be one continuous 3D
+    object). A cell that splits into multiple components is most likely an
+    annotation error (e.g. a stray ROI not actually joined to the main cell
+    body across Z), not a real biological structure.
+
+    Read-only -- does not modify or auto-correct anything, since the actual
+    fix belongs in QuPath.
+
+    Returns {cell_value: [fragment sizes in voxels, largest first]} for every
+    cell that has more than one fragment. An empty dict means everything's
+    fine.
+    """
+    problems = {}
+    for cell_value in range(1, int(cell_mask.max()) + 1):
+        labels = connected_components(cell_mask == cell_value)
+        if labels.max() > 1:
+            sizes = np.bincount(labels.ravel())[1:]
+            problems[cell_value] = sorted(sizes.tolist(), reverse=True)
+    return problems
+
+
+def check_one_nucleus_per_cell(nucleus_mask: np.ndarray, cell_mask: np.ndarray) -> dict[int, int]:
+    """
+    QC check: each annotated cell is expected to contain exactly one nucleus.
+
+    Instantiates `nucleus_mask` into per-object IDs (plain CC, no border --
+    same as filter_nucleus_by_volume's internal step) and assigns each to a
+    cell via assign_instances_to_cells' majority-overlap rule, then counts
+    nuclei per cell.
+
+    Returns {cell_value: n_nuclei} for every cell where that count isn't
+    exactly 1 (0 = no nucleus found inside it, >1 = multiple/oversegmented).
+    An empty dict means every cell has exactly one nucleus.
+    """
+    nucleus_instances = connected_components(nucleus_mask)
+    _, cell_of = assign_instances_to_cells(nucleus_instances, cell_mask)
+
+    counts = {}
+    for cell_value in cell_of.values():
+        counts[cell_value] = counts.get(cell_value, 0) + 1
+
+    return {
+        cell_value: counts.get(cell_value, 0)
+        for cell_value in range(1, int(cell_mask.max()) + 1)
+        if counts.get(cell_value, 0) != 1
+    }
+
+
 def read_imagej_scale(image_path: str | Path) -> tuple[float, float]:
     """Return (xy_pixel_um, z_spacing_um) parsed from ImageJ TIFF metadata."""
     with tifffile.TiffFile(image_path) as t:
@@ -227,8 +309,9 @@ _DEFAULT_PROPS = (
     "area",                    # volume in µm³ when spacing is supplied
     "axis_major_length",       # µm
     "axis_minor_length",       # µm
-    "equivalent_diameter_area",
-    "extent",                  # volume / bounding-box volume
+    "inertia_tensor_eigvals",  # 3 eigenvalues, descending -- used to recover the MIDDLE axis (see below)
+    "solidity",                # volume / convex-hull volume
+    "euler_number",            # topology/branching (holes+loops), also a skeleton-free fallback signal
     "centroid",
     "bbox",
 )
@@ -249,15 +332,119 @@ def extract_features(
     raw = regionprops_table(labels, spacing=scale_zyx, properties=props_to_compute)
     df = pd.DataFrame(raw)
     df.rename(columns={"area": "volume_um3"}, inplace=True)
+    # `elongation` (major/minor only) conflates two very different 3D shapes:
+    # a rod (prolate: major >> middle ~ minor) and a flattened disc (oblate:
+    # major ~ middle >> minor) can have the SAME major/minor ratio. Verified
+    # on real split mito data (2026-08-01): these objects are overwhelmingly
+    # disc-like, not rod-like (median major/middle ~1.1, i.e. major~middle),
+    # so `elongation` here is really tracking flatness, not tubular length --
+    # kept only for backward comparison, not trusted as "how rod-shaped".
     df["elongation"] = (
         df["axis_major_length"] / df["axis_minor_length"].clip(lower=1e-9)
     )
+    # Proper 3-axis (Zingg-style) shape decomposition: recover the MIDDLE
+    # axis length from the same 3 inertia-tensor eigenvalues skimage itself
+    # uses for axis_major_length/axis_minor_length (s1>=s2>=s3 eigenvalues,
+    # semi-axes a>=b>=c: a=sqrt(10*(s1+s2-s3)), b=sqrt(10*(s1-s2+s3)),
+    # c=sqrt(10*(-s1+s2+s3)) -- see skimage.measure._regionprops.
+    # _inertia_eigvals_to_axes_lengths_3D). skimage exposes a and c by name
+    # but not b -- computed here the identical way for unit/scale consistency.
+    s1, s2, s3 = df["inertia_tensor_eigvals-0"], df["inertia_tensor_eigvals-1"], df["inertia_tensor_eigvals-2"]
+    df["axis_middle_length"] = np.sqrt((10 * (s1 - s2 + s3)).clip(lower=0))
+    # elongation_index: major/middle -- how rod-like (prolate) the object
+    # actually is, independent of flatness. High only when the object has
+    # ONE genuinely long axis, not two.
+    df["elongation_index"] = df["axis_major_length"] / df["axis_middle_length"].clip(lower=1e-9)
+    # flatness_index: middle/minor -- how disc-like (oblate) the object is.
+    # High when two axes are similar and long relative to the third.
+    df["flatness_index"] = df["axis_middle_length"] / df["axis_minor_length"].clip(lower=1e-9)
+    df.drop(columns=["inertia_tensor_eigvals-0", "inertia_tensor_eigvals-1", "inertia_tensor_eigvals-2"], inplace=True)
+    # Solidity (volume/convex-hull-volume) can mathematically never exceed 1 --
+    # a degenerate convex hull (e.g. a genuinely single-Z-slice-thick object,
+    # whose points are coplanar so the 3D hull has ~zero volume) can make
+    # skimage's regionprops return inf. Clip rather than let that propagate
+    # into feature volumes/plots (np.clip correctly caps inf to the bound).
+    df["solidity"] = df["solidity"].clip(upper=1.0)
     return df
+
+
+def compute_sphericity(
+    labels: np.ndarray,
+    scale_zyx: tuple[float, float, float],
+    min_volume_um3: float = 0.0,
+) -> pd.DataFrame:
+    """
+    3D equivalent of circularity (Wadell's sphericity):
+    pi^(1/3) * (6V)^(2/3) / A, where V is volume and A is surface area
+    (computed via marching_cubes + mesh_surface_area on each object's own
+    crop, since surface area isn't a built-in regionprops property in 3D).
+
+    Verified on synthetic shapes: a voxelized sphere scores ~0.92 (close to
+    the ideal 1.0 -- the gap is expected discretization error, not a bug),
+    an elongated rod scores ~0.54 (correctly much lower).
+
+    Objects at/below `min_volume_um3` are skipped -- too few voxels for a
+    meaningful surface mesh -- and returned with sphericity=0,
+    has_sphericity=False rather than NaN, so they aren't silently dropped
+    from downstream multi-column analyses (same policy as
+    extract_skeleton_features's has_skeleton).
+
+    Returns a DataFrame with columns: label, sphericity, has_sphericity.
+    """
+    voxel_volume_um3 = scale_zyx[0] * scale_zyx[1] * scale_zyx[2]
+    records = []
+    label_ids = np.unique(labels)
+    label_ids = label_ids[label_ids > 0]
+
+    for lid in label_ids:
+        mask = labels == lid
+        volume_um3 = int(mask.sum()) * voxel_volume_um3
+        if volume_um3 <= min_volume_um3:
+            records.append({"label": lid, "sphericity": 0.0, "has_sphericity": False})
+            continue
+
+        coords = np.argwhere(mask)
+        lo = np.maximum(coords.min(axis=0) - 1, 0)
+        hi = np.minimum(coords.max(axis=0) + 2, np.array(mask.shape))
+        slices = tuple(slice(int(l), int(h)) for l, h in zip(lo, hi))
+        crop = mask[slices]
+
+        try:
+            verts, faces, _, _ = marching_cubes(crop.astype(np.uint8), level=0.5, spacing=scale_zyx)
+            area = mesh_surface_area(verts, faces)
+            if area <= 0:
+                raise ValueError("degenerate mesh")
+            sph = (np.pi ** (1 / 3)) * ((6 * volume_um3) ** (2 / 3)) / area
+            records.append({"label": lid, "sphericity": float(sph), "has_sphericity": True})
+        except Exception:
+            records.append({"label": lid, "sphericity": 0.0, "has_sphericity": False})
+
+    return pd.DataFrame(records)
 
 
 # ---------------------------------------------------------------------------
 # Skeleton feature extraction
 # ---------------------------------------------------------------------------
+
+def _skeletonize_and_summarize(crop: np.ndarray, scale: tuple, min_branch_um: float):
+    """Skeletonize one object's crop and return skan's branch summary, or None
+    if skeletonization/summarization didn't produce anything usable."""
+    skel = skeletonize(crop)
+    if not skel.any():
+        return None
+    try:
+        import skan
+        skel_obj = skan.Skeleton(skel, spacing=scale)
+        summary = skan.summarize(skel_obj)
+    except Exception:
+        return None
+    if len(summary) == 0:
+        return None
+    if min_branch_um > 0:
+        is_endpoint = summary["branch-type"].isin([1, 2])
+        summary = summary[~is_endpoint | (summary["branch-distance"] >= min_branch_um)]
+    return summary if len(summary) > 0 else None
+
 
 def extract_skeleton_features(
     labels: np.ndarray,
@@ -268,21 +455,26 @@ def extract_skeleton_features(
     """
     Compute per-label skeleton morphometrics using Lee skeletonization + skan.
 
-    If *xy_downsample* > 1, each per-label crop is downsampled in XY by that
-    factor (nearest-neighbour) before skeletonisation. The scale passed to skan
-    is adjusted accordingly so branch lengths are still returned in physical µm.
-    Downsampling reduces overbranching on irregular surfaces without affecting
-    the output units.
+    If *xy_downsample* > 1, each per-label crop is first tried downsampled in
+    XY by that factor (reduces overbranching noise on large objects' irregular
+    surfaces). If that produces no usable skeleton -- which happens for objects
+    whose native size is already close to the downsample factor (verified: a
+    mito with a ~20-22px native minor axis can collapse to a 1-6 voxel skeleton
+    at 4x downsample, too few for skan to report any branches) -- falls back to
+    skeletonizing that SAME object at native resolution instead of losing it.
 
     Short endpoint branches (types 1 and 2) shorter than *min_branch_um* are
     pruned before computing statistics.
 
     Returns a DataFrame with columns:
-        label, skeleton_length_um, n_branches,
-        mean_branch_length_um, max_branch_length_um
-    Labels that fail skeletonization are returned with NaN values.
+        label, skeleton_length_um, n_branches, mean_branch_length_um,
+        max_branch_length_um, has_skeleton
+    Labels where no skeleton could be extracted even at native resolution get
+    0 (not NaN) for the length/branch columns -- so they aren't silently
+    dropped by downstream code that might dropna() -- with has_skeleton=False
+    marking them as genuinely absent rather than zero-length.
     """
-    scale_skel = (
+    scale_ds = (
         scale_zyx[0],
         scale_zyx[1] * xy_downsample,
         scale_zyx[2] * xy_downsample,
@@ -302,32 +494,13 @@ def extract_skeleton_features(
         slices = tuple(slice(int(l), int(h)) for l, h in zip(lo, hi))
         crop = mask[slices]
 
+        summary = None
         if xy_downsample > 1:
-            crop = crop[:, ::xy_downsample, ::xy_downsample]
+            summary = _skeletonize_and_summarize(crop[:, ::xy_downsample, ::xy_downsample], scale_ds, min_branch_um)
+        if summary is None:
+            summary = _skeletonize_and_summarize(crop, scale_zyx, min_branch_um)
 
-        skel = skeletonize(crop)
-        if not skel.any():
-            records.append(_empty_skel_record(lid))
-            continue
-
-        try:
-            import skan
-            skel_obj = skan.Skeleton(skel, spacing=scale_skel)
-            summary = skan.summarize(skel_obj)
-        except Exception:
-            records.append(_empty_skel_record(lid))
-            continue
-
-        if len(summary) == 0:
-            records.append(_empty_skel_record(lid))
-            continue
-
-        # Prune short endpoint branches to reduce overbranching noise
-        if min_branch_um > 0:
-            is_endpoint = summary["branch-type"].isin([1, 2])
-            summary = summary[~is_endpoint | (summary["branch-distance"] >= min_branch_um)]
-
-        if len(summary) == 0:
+        if summary is None:
             records.append(_empty_skel_record(lid))
             continue
 
@@ -338,6 +511,7 @@ def extract_skeleton_features(
             "n_branches":             int(len(dist)),
             "mean_branch_length_um":  float(dist.mean()),
             "max_branch_length_um":   float(dist.max()),
+            "has_skeleton":           True,
         })
 
     return pd.DataFrame(records)
@@ -346,10 +520,11 @@ def extract_skeleton_features(
 def _empty_skel_record(lid: int) -> dict:
     return {
         "label":                  lid,
-        "skeleton_length_um":     float("nan"),
-        "n_branches":             float("nan"),
-        "mean_branch_length_um":  float("nan"),
-        "max_branch_length_um":   float("nan"),
+        "skeleton_length_um":     0.0,
+        "n_branches":             0,
+        "mean_branch_length_um":  0.0,
+        "max_branch_length_um":   0.0,
+        "has_skeleton":           False,
     }
 
 
@@ -362,29 +537,34 @@ def build_skeleton_volume(
     """
     Return a boolean skeleton volume in downsampled XY space.
 
-    If *xy_downsample* > 1, labels are downsampled in XY before skeletonisation
-    and the output shape is (Z, Y//xy_downsample, X//xy_downsample). Add this
-    volume to napari with scale=(sz, sy*D, sx*D) so it displays at the correct
-    physical size.
-    """
-    scale_skel = (
-        scale_zyx[0],
-        scale_zyx[1] * xy_downsample,
-        scale_zyx[2] * xy_downsample,
-    ) if (scale_zyx is not None and xy_downsample > 1) else scale_zyx
+    If *xy_downsample* > 1, the output shape is (Z, Y//xy_downsample,
+    X//xy_downsample) -- add this volume to napari with
+    scale=(sz, sy*D, sx*D) so it displays at the correct physical size.
 
-    labels_work = labels[:, ::xy_downsample, ::xy_downsample] if xy_downsample > 1 else labels
-    out = np.zeros(labels_work.shape, dtype=bool)
-    label_ids = np.unique(labels_work)
+    Each object is skeletonized at NATIVE resolution (not downsampled first)
+    then the resulting boolean skeleton is downsampled via block-max-reduce
+    for placement in the shared output grid -- max-pooling a thin skeleton
+    survives downsampling, whereas downsampling the raw mask before
+    skeletonizing (the previous approach) silently produced an empty result
+    for objects whose native size is already close to the downsample factor
+    (same root cause fixed in extract_skeleton_features). This is strictly
+    more accurate for every object, not just small ones, since it never
+    throws away shape information before extracting the skeleton.
+    """
+    out_shape = (
+        labels.shape[0], labels.shape[1] // xy_downsample, labels.shape[2] // xy_downsample
+    ) if xy_downsample > 1 else labels.shape
+    out = np.zeros(out_shape, dtype=bool)
+    label_ids = np.unique(labels)
     label_ids = label_ids[label_ids > 0]
 
-    do_prune = min_branch_um > 0 and scale_skel is not None
+    do_prune = min_branch_um > 0 and scale_zyx is not None
 
     for lid in label_ids:
-        mask = labels_work == lid
+        mask = labels == lid
         coords = np.argwhere(mask)
         lo = np.maximum(coords.min(axis=0) - 1, 0)
-        hi = np.minimum(coords.max(axis=0) + 2, np.array(labels_work.shape))
+        hi = np.minimum(coords.max(axis=0) + 2, np.array(labels.shape))
         slices = tuple(slice(int(l), int(h)) for l, h in zip(lo, hi))
         crop = mask[slices]
 
@@ -395,7 +575,7 @@ def build_skeleton_volume(
         if do_prune:
             try:
                 import skan
-                skel_obj = skan.Skeleton(skel, spacing=scale_skel)
+                skel_obj = skan.Skeleton(skel, spacing=scale_zyx)
                 summary = skan.summarize(skel_obj)
                 is_endpoint = summary["branch-type"].isin([1, 2])
                 to_remove = summary[is_endpoint & (summary["branch-distance"] < min_branch_um)]
@@ -406,7 +586,18 @@ def build_skeleton_volume(
             except Exception:
                 pass
 
-        out[slices] |= skel
+        if xy_downsample > 1:
+            pad_y = (-skel.shape[1]) % xy_downsample
+            pad_x = (-skel.shape[2]) % xy_downsample
+            skel_padded = np.pad(skel, ((0, 0), (0, pad_y), (0, pad_x)))
+            skel_small = block_reduce(skel_padded, (1, xy_downsample, xy_downsample), np.max)
+            z0, y0, x0 = int(lo[0]), int(lo[1]) // xy_downsample, int(lo[2]) // xy_downsample
+            z1 = min(z0 + skel_small.shape[0], out.shape[0])
+            y1 = min(y0 + skel_small.shape[1], out.shape[1])
+            x1 = min(x0 + skel_small.shape[2], out.shape[2])
+            out[z0:z1, y0:y1, x0:x1] |= skel_small[:z1 - z0, :y1 - y0, :x1 - x0]
+        else:
+            out[slices] |= skel
 
     return out
 
@@ -460,6 +651,317 @@ def compute_nucleus_distances(
     records = [
         {"label": int(lid), "dist_to_nucleus_um": float(dist_map[labels == lid].min())}
         for lid in label_ids
+    ]
+    return pd.DataFrame(records)
+
+
+def compute_membrane_distances(
+    labels: np.ndarray,
+    cell_mask: np.ndarray,
+    scale_zyx: tuple[float, float, float],
+) -> pd.DataFrame:
+    """
+    Compute the minimum distance from each label (mito instance) to the
+    nearest edge of its own cell.
+
+    Unlike compute_nucleus_distances (mito sits OUTSIDE the nucleus, looking
+    in -- EDT on the inverted mask), mito sits INSIDE the cell, looking out --
+    so this uses distance_transform_edt directly on `cell_mask` (NOT
+    inverted): for every voxel inside the cell, this gives its distance to
+    the nearest voxel outside it (the membrane/edge). Per-label minimum is
+    the closest point of that mitochondrion to the cell edge -- same
+    "closest point" convention as dist_to_nucleus_um.
+
+    Returns a DataFrame with columns: label, dist_to_membrane_um.
+    """
+    from scipy.ndimage import distance_transform_edt
+
+    dist_map = distance_transform_edt(cell_mask.astype(bool), sampling=scale_zyx)
+
+    label_ids = np.unique(labels)
+    label_ids = label_ids[label_ids > 0]
+
+    records = [
+        {"label": int(lid), "dist_to_membrane_um": float(dist_map[labels == lid].min())}
+        for lid in label_ids
+    ]
+    return pd.DataFrame(records)
+
+
+def compute_neighbor_stats(
+    labels: np.ndarray,
+    scale_zyx: tuple[float, float, float],
+    radii_um: tuple[float, ...] = (1.0, 2.0, 5.0),
+) -> pd.DataFrame:
+    """
+    Per-object nearest-neighbor distance and neighbor counts at fixed radii,
+    computed over each object's SURFACE voxels only (mask minus its own
+    binary erosion) rather than the full volume -- far fewer points to feed
+    a KD-tree while still giving the correct closest-point-to-closest-point
+    distance between objects.
+
+    nearest_neighbor_dist_um: minimum surface-to-surface distance from this
+    object to any OTHER object in `labels` (same volume/cell scope).
+
+    n_neighbors_<r>um: number of DISTINCT other objects with at least one
+    surface voxel within `r` microns of this object's surface -- the
+    CellProfiler MeasureObjectNeighbors convention (fixed-radius distinct
+    neighbor count), run at multiple radii rather than a single cutoff.
+    Ripley's K-function is the classical full radius-response-curve
+    alternative if a whole curve turns out more informative than a few
+    fixed points.
+
+    Returns a DataFrame with columns: label, nearest_neighbor_dist_um,
+    n_neighbors_<r>um (one per entry in radii_um).
+    """
+    from scipy.spatial import cKDTree
+    from scipy.ndimage import binary_erosion, find_objects
+
+    label_ids = np.unique(labels)
+    label_ids = label_ids[label_ids > 0]
+
+    if len(label_ids) < 2:
+        # nothing to compare against for a nearest-neighbor computation
+        records = []
+        for lid in label_ids:
+            rec = {"label": int(lid), "nearest_neighbor_dist_um": float("nan")}
+            for r in radii_um:
+                rec[f"n_neighbors_{r:g}um"] = 0
+            records.append(rec)
+        return pd.DataFrame(records)
+
+    scale = np.array(scale_zyx)
+    surface_points_by_label = {}
+
+    # One O(N) pass to get every label's bounding box (find_objects), instead
+    # of a fresh full-array `labels == lid` scan per label -- on a real
+    # ~240M-voxel crop with ~90+ instances, repeating a full-array boolean
+    # comparison per label was itself a major cost.
+    _bboxes = find_objects(labels)
+    for lid in label_ids:
+        obj_slices = _bboxes[lid - 1]
+        if obj_slices is None:
+            continue
+        lo = np.maximum(np.array([s.start for s in obj_slices]) - 1, 0)
+        hi = np.minimum(np.array([s.stop for s in obj_slices]) + 1, np.array(labels.shape))
+        slices = tuple(slice(int(l), int(h)) for l, h in zip(lo, hi))
+        mask = labels[slices] == lid
+        surface = mask & ~binary_erosion(mask)
+        surf_coords = np.argwhere(surface) + lo  # back to full-volume coords
+        pts_um = surf_coords * scale
+        surface_points_by_label[lid] = pts_um
+
+    # FOUR earlier versions of both n_neighbors_<r>um and
+    # nearest_neighbor_dist_um all queried a tree covering every object's
+    # points TOGETHER, with a result size that scaled with POINT DENSITY
+    # (how many raw points fall within a radius, or within the k nearest) --
+    # confirmed via direct memory-checkpoint instrumentation to blow up to
+    # tens of GB on real data: a modest radius (5um) relative to a compact
+    # crop can put a large fraction of ALL points within range of a single
+    # object's thousands of surface points, and no amount of post-processing
+    # (Python set vs numpy unique, expanding k vs expanding radius, batched
+    # vs per-point) changes that the underlying per-point neighbor
+    # enumeration is itself huge when the data is dense.
+    #
+    # Fix: never enumerate individual point-to-point matches at all. Build
+    # ONE small KD-tree per OBJECT (over just that object's own surface
+    # points -- already extracted above) and compute the minimum
+    # surface-to-surface distance between every pair of objects via a single
+    # k=1 query of one object's points against another's small tree. That
+    # query's output size is always bounded by min(len(own_pts_i),
+    # len(own_pts_j)) -- completely independent of radius and of how many
+    # points happen to be physically nearby. With ~90-150 real objects per
+    # cell (confirmed from real data logs, not the low-thousands originally
+    # assumed), this is an O(L^2) loop of small, cheap queries, which is
+    # fast in practice and immune to the density-blowup that broke every
+    # previous version.
+    label_trees = {lid: cKDTree(pts) for lid, pts in surface_points_by_label.items()}
+    label_ids_list = list(surface_points_by_label.keys())
+
+    records = []
+    for lid in label_ids_list:
+        own_pts = surface_points_by_label[lid]
+        rec = {"label": int(lid)}
+
+        other_dists = []
+        for other_lid in label_ids_list:
+            if other_lid == lid:
+                continue
+            other_pts = surface_points_by_label[other_lid]
+            # Query whichever side is smaller against the other's tree --
+            # keeps both the query batch and the tree itself as small as
+            # possible either way.
+            if len(own_pts) <= len(other_pts):
+                d, _ = label_trees[other_lid].query(own_pts, k=1)
+            else:
+                d, _ = label_trees[lid].query(other_pts, k=1)
+            other_dists.append(float(d.min()))
+
+        dists_arr = np.array(other_dists) if other_dists else np.array([])
+        for r in radii_um:
+            rec[f"n_neighbors_{r:g}um"] = int(np.count_nonzero(dists_arr <= r)) if dists_arr.size else 0
+        rec["nearest_neighbor_dist_um"] = float(dists_arr.min()) if dists_arr.size else float("nan")
+        records.append(rec)
+
+    return pd.DataFrame(records)
+
+
+def compute_network_summary(features: pd.DataFrame) -> dict:
+    """
+    Per-cell mitochondrial network complexity/fragmentation summary -- same
+    style as Fiji's MiNA (Mitochondrial Network Analysis) toolkit, built
+    entirely from columns already computed by extract_features /
+    extract_skeleton_features rather than a new low-level algorithm.
+
+    Expects `features` to be one cell's full per-object feature table (after
+    all merges). Returns a flat dict suitable for one row of a
+    cell_summary.tsv (one row per cell).
+
+    fragmentation_index = n_objects / total_mito_volume: MiNA-style ratio --
+    higher means more, smaller fragments (fissioned); lower means fewer,
+    larger connected components (fused/networked) at similar total mass.
+    branch_density_per_um3 follows the same logic using skeleton junctions
+    instead of raw object count.
+
+    top1_volume_fraction = largest single object's volume / total_mito_volume:
+    fragmentation_index is purely count-based, so it can't tell "one huge
+    networked object + many small fragments" apart from "many similarly-sized
+    objects" at the same n_objects/total_volume -- confirmed on real data
+    (Nmat Cell1): 87 objects, fragmentation_index looks like a fragmented
+    population, but the single largest object alone holds 39% of all mito
+    volume, and the top 10 hold 79% -- the cell is actually network-dominated
+    by mass even though most objects BY COUNT are small fragments.
+    top1_volume_fraction makes that dominance visible directly.
+    """
+    n_objects = len(features)
+    total_volume = float(features["volume_um3"].sum())
+    total_branches = int(features["n_branches"].sum())
+    return {
+        "n_objects": n_objects,
+        "total_mito_volume_um3": total_volume,
+        "mean_volume_per_object_um3": total_volume / n_objects if n_objects else 0.0,
+        "fragmentation_index": n_objects / total_volume if total_volume > 0 else float("nan"),
+        "total_branches": total_branches,
+        "branch_density_per_um3": total_branches / total_volume if total_volume > 0 else float("nan"),
+        "mean_euler_number": float(features["euler_number"].mean()) if n_objects else float("nan"),
+        "top1_volume_fraction": (
+            float(features["volume_um3"].max()) / total_volume if total_volume > 0 else float("nan")
+        ),
+    }
+
+
+def compute_radial_organelle_profile(
+    labels: np.ndarray,
+    nucleus_mask: np.ndarray,
+    cell_mask: np.ndarray,
+    scale_zyx: tuple[float, float, float],
+    bin_width_um: float = 0.5,
+) -> pd.DataFrame:
+    """
+    Radial mito-density profile relative to the nucleus, restricted to this
+    cell's own cytoplasm (cell_mask minus nucleus_mask) -- quantifies whether
+    there's a shell near the nucleus where mito occupancy drops (the
+    exclusion-zone effect visually noticed in BMP4, hypothesized to be
+    lysosome-filled but unconfirmable without that channel).
+
+    Bins cytoplasm voxels by their distance-to-nucleus-surface (same EDT
+    convention as compute_nucleus_distances) into `bin_width_um`-wide shells.
+    Per shell: cytoplasm_voxels (available volume at that shell -- shells
+    differ in size just from geometry, so mito content must be normalized by
+    this, not read off raw counts) and mito_voxels, giving
+    mito_fraction = mito_voxels / cytoplasm_voxels.
+
+    Kept as a general reusable profile (not a single "exclusion index") --
+    plot mito_fraction vs distance_bin_um for a few cells per condition to
+    see whether/where a dip shows up before deciding on a summary statistic.
+
+    Returns a DataFrame with columns: distance_bin_um (shell's left edge),
+    cytoplasm_voxels, mito_voxels, mito_fraction.
+    """
+    from scipy.ndimage import distance_transform_edt
+
+    cytoplasm = cell_mask.astype(bool) & ~nucleus_mask.astype(bool)
+    dist_map = distance_transform_edt(~nucleus_mask.astype(bool), sampling=scale_zyx)
+
+    cyto_dist = dist_map[cytoplasm]
+    mito_bool = (labels > 0)[cytoplasm]
+
+    if cyto_dist.size == 0:
+        return pd.DataFrame(columns=["distance_bin_um", "cytoplasm_voxels", "mito_voxels", "mito_fraction"])
+
+    max_dist = float(cyto_dist.max())
+    n_bins = int(np.ceil(max_dist / bin_width_um)) + 1
+    bin_edges = np.arange(n_bins + 1) * bin_width_um
+    bin_idx = np.clip(np.digitize(cyto_dist, bin_edges) - 1, 0, n_bins - 1)
+
+    cyto_counts = np.bincount(bin_idx, minlength=n_bins)
+    mito_counts = np.bincount(bin_idx[mito_bool], minlength=n_bins)
+
+    records = [
+        {
+            "distance_bin_um": float(bin_edges[i]),
+            "cytoplasm_voxels": int(cyto_counts[i]),
+            "mito_voxels": int(mito_counts[i]),
+            "mito_fraction": float(mito_counts[i] / cyto_counts[i]),
+        }
+        for i in range(n_bins)
+        if cyto_counts[i] > 0
+    ]
+    return pd.DataFrame(records)
+
+
+def compute_radial_membrane_profile(
+    labels: np.ndarray,
+    nucleus_mask: np.ndarray,
+    cell_mask: np.ndarray,
+    scale_zyx: tuple[float, float, float],
+    bin_width_um: float = 0.5,
+) -> pd.DataFrame:
+    """
+    Same style/columns as compute_radial_organelle_profile, but bins
+    cytoplasm voxels by distance-to-MEMBRANE instead of distance-to-nucleus --
+    added to test whether an apparent near-nucleus mito-depletion pattern is
+    really about nuclear proximity, or is actually explained by depth-in-cell
+    (far from the membrane) alone, which spatially correlates with (but isn't
+    identical to) nuclear proximity, since the nucleus tends to sit deep/
+    central in the cell too.
+
+    Distance-to-membrane convention matches compute_membrane_distances:
+    distance_transform_edt directly on cell_mask (not inverted) -- for a
+    voxel INSIDE the cell, this gives distance to the nearest voxel OUTSIDE
+    it, i.e. distance to the membrane.
+
+    Returns a DataFrame with columns: distance_bin_um (shell's left edge,
+    distance FROM membrane), cytoplasm_voxels, mito_voxels, mito_fraction.
+    """
+    from scipy.ndimage import distance_transform_edt
+
+    cytoplasm = cell_mask.astype(bool) & ~nucleus_mask.astype(bool)
+    dist_map = distance_transform_edt(cell_mask.astype(bool), sampling=scale_zyx)
+
+    cyto_dist = dist_map[cytoplasm]
+    mito_bool = (labels > 0)[cytoplasm]
+
+    if cyto_dist.size == 0:
+        return pd.DataFrame(columns=["distance_bin_um", "cytoplasm_voxels", "mito_voxels", "mito_fraction"])
+
+    max_dist = float(cyto_dist.max())
+    n_bins = int(np.ceil(max_dist / bin_width_um)) + 1
+    bin_edges = np.arange(n_bins + 1) * bin_width_um
+    bin_idx = np.clip(np.digitize(cyto_dist, bin_edges) - 1, 0, n_bins - 1)
+
+    cyto_counts = np.bincount(bin_idx, minlength=n_bins)
+    mito_counts = np.bincount(bin_idx[mito_bool], minlength=n_bins)
+
+    records = [
+        {
+            "distance_bin_um": float(bin_edges[i]),
+            "cytoplasm_voxels": int(cyto_counts[i]),
+            "mito_voxels": int(mito_counts[i]),
+            "mito_fraction": float(mito_counts[i] / cyto_counts[i]),
+        }
+        for i in range(n_bins)
+        if cyto_counts[i] > 0
     ]
     return pd.DataFrame(records)
 
@@ -590,6 +1092,7 @@ def make_rotation_animation(
     tilt: float = 0.0,
     fps: int = 24,
     sweep_axis: str = "azimuth",
+    max_memory_gb: float | None = None,
 ) -> None:
     """
     Record a full 360° rotation and write a GIF or MP4.
@@ -610,6 +1113,7 @@ def make_rotation_animation(
     frames = []
     angles = np.linspace(0, 360, n_frames, endpoint=False)
     for angle in angles:
+        check_memory_safety(max_memory_gb)
         if sweep_axis == "elevation":
             viewer.camera.angles = (tilt, float(angle), azimuth)
         else:
