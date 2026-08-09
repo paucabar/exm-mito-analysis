@@ -82,6 +82,7 @@ from utils import (
     compute_nucleus_distances,
     compute_radial_organelle_profile,
     compute_sphericity,
+    clean_cell_mask_fragments,
     connected_components,
     extract_features,
     extract_skeleton_features,
@@ -695,6 +696,7 @@ _cell_export_prefix = _find_cell_export_prefix(CELLS_DIR, SAMPLE_NAME)
 
 if _cell_export_prefix is not None:
     cell_mask = stack_zslice_export(CELLS_DIR, _cell_export_prefix)
+    cell_mask = clean_cell_mask_fragments(cell_mask)
     n_cells = int(cell_mask.max())
     print(f"Found per-cell export: {n_cells} cell(s) -- rendering one output per cell.")
     for cell_value, img_crop, lbl_crop, nuc_crop, cell_region_crop in get_cell_crops(image, labels, nucleus, cell_mask):

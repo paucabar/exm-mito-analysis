@@ -286,6 +286,40 @@ def check_one_nucleus_per_cell(nucleus_mask: np.ndarray, cell_mask: np.ndarray) 
     }
 
 
+def clean_cell_mask_fragments(cell_mask: np.ndarray, min_voxels: int = 1000) -> np.ndarray:
+    """
+    Zero out tiny disconnected fragments of each annotated Cell1/Cell2/...
+    region -- leftover stray-pixel/ROI-vertex artifacts from QuPath polygon
+    editing, not real structures (observed in practice: 2-8 voxel single-Z-
+    slice specks sitting next to 20-50 MILLION-voxel real cell bodies).
+
+    For each cell value, the LARGEST 3D-connected fragment is always kept.
+    Any other fragment strictly smaller than `min_voxels` is dropped. A
+    fragment at or above `min_voxels` is left untouched (NOT auto-dropped),
+    so a genuine annotation error of meaningful size -- like the real,
+    since-manually-fixed 81,376-voxel stray region once found on
+    nbmp_tom20_2 -- still surfaces via check_cell_connectivity() for manual
+    review instead of being silently swept away by too generous a threshold.
+    The default sits with >100x margin above the largest observed noise
+    fragment (8 voxels) and >80x margin below that known real bug's size.
+    """
+    cleaned = cell_mask.copy()
+    for cell_value in range(1, int(cell_mask.max()) + 1):
+        labels = connected_components(cell_mask == cell_value)
+        if labels.max() <= 1:
+            continue
+        sizes = np.bincount(labels.ravel())
+        sizes[0] = 0  # ignore background
+        largest_fragment = int(sizes.argmax())
+        for fragment_id in range(1, int(labels.max()) + 1):
+            if fragment_id == largest_fragment or sizes[fragment_id] >= min_voxels:
+                continue
+            cleaned[labels == fragment_id] = 0
+            print(f"clean_cell_mask_fragments: dropped {int(sizes[fragment_id])}-voxel stray "
+                  f"fragment from Cell{cell_value}")
+    return cleaned
+
+
 def read_imagej_scale(image_path: str | Path) -> tuple[float, float]:
     """Return (xy_pixel_um, z_spacing_um) parsed from ImageJ TIFF metadata."""
     with tifffile.TiffFile(image_path) as t:
