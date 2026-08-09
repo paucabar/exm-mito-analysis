@@ -7,12 +7,18 @@ crash-prone part of the pipeline) -- this is the follow-up visualization
 pass, run separately and interactively (not as part of the unattended
 overnight batch) once the split results themselves are in hand.
 
-Reproduces render.py's "Story 2 animation" section exactly (same layers,
-camera angles, frame counts, colors) but built from
-outputs_skeleton_split/<sample>/cellN/mito_instances_split.tif and
-mito_features.tsv (for the Branch count layer) instead of the original
-unsplit labels -- so these gifs show the split boundaries, not the original
+Reproduces render.py's "Story 2 animation" section (same layers, camera
+angles, frame counts, colors) but built from
+outputs_final/<sample>/cellN/mito_instances_split.tif and mito_features.tsv
+(for the optional Branch count layer) instead of the original unsplit
+labels -- so these gifs show the split boundaries, not the original
 segmentation.
+
+By default (MITO_STORY2_FEATURE_LOOPS unset/0) this generates a SIMPLIFIED
+gif: Z-sweep reveal -> hold -> Organelles rotation -> Mitochondria-labels
+rotation, stopping there. The original "Branch count" (feature-colored)
+rotation loop is still fully implemented below, just skipped by default --
+set MITO_STORY2_FEATURE_LOOPS=1 to include it again.
 
 Run: python render_story2_split.py   (mito-render conda env)
 """
@@ -54,10 +60,11 @@ from utils import (
 )
 
 DATA_DIR = Path(__file__).parent
-# Same MITO_SPLIT_OUTPUT_DIR_SUFFIX override as split_mito_skeleton.py -- keep
-# in sync so a threshold-comparison run's story2 lands next to its own
-# mito_instances_split.tif, not the baseline tree.
-SPLIT_DIR = DATA_DIR / ("outputs_skeleton_split" + os.environ.get("MITO_SPLIT_OUTPUT_DIR_SUFFIX", ""))
+SPLIT_DIR = DATA_DIR / "outputs_final"
+
+# See module docstring -- default OFF, keeps the "Branch count" rotation loop
+# available without running it on every batch.
+STORY2_FEATURE_LOOPS = os.environ.get("MITO_STORY2_FEATURE_LOOPS", "0") == "1"
 
 ORGANELLES = {
     "mitochondria": (1, "orange"),
@@ -125,8 +132,9 @@ def build_story2(image, split_labels, nucleus, features, scale_zyx, output_dir, 
         (nucleus,          nuc_value),
     ])
 
-    feat_idx = features.set_index("label")
-    vol_n_branches = build_feature_volume(split_labels, feat_idx["n_branches"].fillna(0))
+    if STORY2_FEATURE_LOOPS:
+        feat_idx = features.set_index("label")
+        vol_n_branches = build_feature_volume(split_labels, feat_idx["n_branches"].fillna(0))
 
     viewer = napari.Viewer(title=f"Mito ExM (split) - {viewer_title}")
     viewer.dims.ndisplay = 3
@@ -145,12 +153,13 @@ def build_story2(image, split_labels, nucleus, features, scale_zyx, output_dir, 
         vol_semantic, name="Organelles", scale=scale_zyx,
         colormap=semantic_colormap, opacity=0.8,
     )
-    viewer.add_image(
-        vol_n_branches, name="Branch count", scale=scale_zyx,
-        colormap=transparent_colormap("cool"),
-        contrast_limits=(0.0, float(vol_n_branches.max()) or 1.0),
-        gamma=0.5, rendering="mip", opacity=0.9,
-    )
+    if STORY2_FEATURE_LOOPS:
+        viewer.add_image(
+            vol_n_branches, name="Branch count", scale=scale_zyx,
+            colormap=transparent_colormap("cool"),
+            contrast_limits=(0.0, float(vol_n_branches.max()) or 1.0),
+            gamma=0.5, rendering="mip", opacity=0.9,
+        )
 
     try:
         viewer.camera.angles = (0.0, STORY_ELEVATION_START, STORY_AZIMUTH)
@@ -162,7 +171,8 @@ def build_story2(image, split_labels, nucleus, features, scale_zyx, output_dir, 
 
         static_organelles = _capture_static(viewer, {"Organelles"},          STORY_ELEVATION_START)
         static_labels     = _capture_static(viewer, {"Mitochondria labels"}, STORY_ELEVATION_START)
-        static_branches   = _capture_static(viewer, {"Branch count"},        STORY_ELEVATION_START)
+        if STORY2_FEATURE_LOOPS:
+            static_branches = _capture_static(viewer, {"Branch count"}, STORY_ELEVATION_START)
 
         frames2 = []
         viewer.camera.angles = (0.0, STORY_ELEVATION_START, STORY_AZIMUTH)
@@ -204,12 +214,13 @@ def build_story2(image, split_labels, nucleus, features, scale_zyx, output_dir, 
             right = viewer.screenshot(canvas_only=True)
             frames2.append(_composite(static_labels, right))
 
-        _set_visible(viewer, {"Branch count"})
-        for angle in np.linspace(STORY_ELEVATION_START, STORY_ELEVATION_START + 360, ROT_FRAMES, endpoint=False):
-            check_memory_safety(MAX_MEMORY_GB)
-            viewer.camera.angles = (0.0, float(angle), STORY_AZIMUTH)
-            right = viewer.screenshot(canvas_only=True)
-            frames2.append(_composite(static_branches, right))
+        if STORY2_FEATURE_LOOPS:
+            _set_visible(viewer, {"Branch count"})
+            for angle in np.linspace(STORY_ELEVATION_START, STORY_ELEVATION_START + 360, ROT_FRAMES, endpoint=False):
+                check_memory_safety(MAX_MEMORY_GB)
+                viewer.camera.angles = (0.0, float(angle), STORY_AZIMUTH)
+                right = viewer.screenshot(canvas_only=True)
+                frames2.append(_composite(static_branches, right))
 
         _write_animation(frames2, output_dir / "story_2.gif", fps=STORY_FPS)
         print(f"  story_2.gif -> {output_dir / 'story_2.gif'}  ({len(frames2)} frames)")

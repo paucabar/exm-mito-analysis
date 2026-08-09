@@ -9,7 +9,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import pandas as pd
 
-COMPARISON_DIR = Path(__file__).parent / "outputs" / "comparison"
+COMPARISON_DIR = Path(__file__).parent / "outputs_final" / "comparison" / "spatial"
 COND_ORDER = ["Control", "BMP4", "BD"]
 COND_COLOR = {"Control": "#2a78d6", "BMP4": "#eb6834", "BD": "#1baf7a"}
 

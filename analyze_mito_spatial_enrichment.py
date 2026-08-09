@@ -44,7 +44,7 @@ from libpysal.weights import W
 from analyze_delaunay_features import build_cell_graph
 
 DATA_DIR = Path(__file__).parent
-COMPARISON_DIR = DATA_DIR / "outputs_skeleton_split_naivews" / "comparison"
+COMPARISON_DIR = DATA_DIR / "outputs_final" / "comparison" / "spatial"
 EDGES_PATH = COMPARISON_DIR / "delaunay_edges.tsv"
 MORPHOTYPES_PATH = COMPARISON_DIR / "morphotypes.tsv"
 

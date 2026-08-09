@@ -10,10 +10,9 @@ scratchpad_naive_watershed.py; 0.3 already confirmed to shatter the giant
 object into 96 pieces, so starting from the setting most likely to look
 reasonable rather than repeating that).
 
-Writes to outputs_skeleton_split_naivews/<sample>/cellN/ -- same schema as
+Writes to outputs_final/<sample>/cellN/ -- same schema as
 split_mito_skeleton.py's output (mito_instances_split.tif + mito_features.tsv
-with n_branches) so render_story2_split.py can be reused unmodified via
-MITO_SPLIT_OUTPUT_DIR_SUFFIX=_naivews, no new rendering code needed.
+with n_branches) so render_story2_split.py can be reused unmodified.
 """
 from __future__ import annotations
 
@@ -40,7 +39,7 @@ from split_mito_skeleton import (
 from utils import check_memory_safety, label_instances, load_semantic_sample, read_imagej_scale, stack_zslice_export
 
 DATA_DIR = Path(__file__).parent
-SPLIT_OUTPUT_DIR = DATA_DIR / "outputs_skeleton_split_naivews"
+SPLIT_OUTPUT_DIR = DATA_DIR / "outputs_final"
 
 MIN_DIST_UM = float(os.environ.get("MITO_NAIVEWS_MIN_DIST_UM", "0.8"))
 MIN_SPLIT_FRAGMENT_UM3 = 0.02

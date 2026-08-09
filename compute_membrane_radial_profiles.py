@@ -33,7 +33,7 @@ from utils import (
 DATA_DIR = Path(__file__).parent
 SEMANTIC_DIR = DATA_DIR / "data_tom20" / "exmseg_data"
 CELLS_DIR = DATA_DIR / "data_tom20" / "qppjct_nhs_tom20_annotations" / "export_semantic_cells" / "labels"
-OUT_DIR = DATA_DIR / "outputs"
+OUT_DIR = DATA_DIR / "outputs_final"
 EXPANSION_FACTOR = 4.0
 CELL_CROP_MARGIN_PX = 10
 MIN_NUCLEUS_VOLUME_UM3 = 3.0
@@ -137,7 +137,7 @@ for condition, sample_name in SAMPLES:
 nucleus_df = pd.concat(all_nucleus_profiles, ignore_index=True)
 membrane_df = pd.concat(all_membrane_profiles, ignore_index=True)
 
-OUT_DIR.joinpath("comparison").mkdir(parents=True, exist_ok=True)
-nucleus_df.to_csv(OUT_DIR / "comparison" / "radial_by_nucleus_distance_all_cells.tsv", sep="\t", index=False)
-membrane_df.to_csv(OUT_DIR / "comparison" / "radial_by_membrane_distance_all_cells.tsv", sep="\t", index=False)
+OUT_DIR.joinpath("comparison", "spatial").mkdir(parents=True, exist_ok=True)
+nucleus_df.to_csv(OUT_DIR / "comparison" / "spatial" / "radial_by_nucleus_distance_all_cells.tsv", sep="\t", index=False)
+membrane_df.to_csv(OUT_DIR / "comparison" / "spatial" / "radial_by_membrane_distance_all_cells.tsv", sep="\t", index=False)
 print("\nSaved radial_by_nucleus_distance_all_cells.tsv and radial_by_membrane_distance_all_cells.tsv")

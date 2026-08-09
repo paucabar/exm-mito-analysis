@@ -7,8 +7,7 @@ distances may not represent exactly what i describe i want to explore if
 using delaunay graphs we can distinguish conditions."
 
 Method, per cell:
-1. Centroids from the naive-watershed split labels (physical um), except
-   nmat2 (see below).
+1. Centroids from the naive-watershed split labels (physical um).
 2. 3D Delaunay tetrahedralization (scipy.spatial.Delaunay) on those
    centroids; unique edges extracted from all tetrahedra.
 3. Convex-hull-facet edges removed (scipy.spatial.ConvexHull identifies
@@ -26,22 +25,6 @@ Method, per cell:
    degree) + a long-format per-surviving-edge table (for the object-level
    Bayesian model in analyze_delaunay_stats.py) written out.
 
-nmat2 (the 3rd Control replicate, giving the standard 9-cell/3-per-condition
-dataset used throughout this project) has no drawn QuPath Cell annotation
-anywhere in the repo (confirmed: neither export_semantic_cells/labels
-location, including the legacy folder, nor anywhere under
-data_tom20/predictions has a matching entry for the raw "Nmat_NHS_TOM20_2"
-image). It IS a genuine "whole image = one cell, no separate cropping
-needed" acquisition though (established elsewhere in project memory), so
-unlike a truly unconstrained region, its real tissue extent is approximated
-here as the union of its own mito + nucleus segmentation dilated by a few
-physical um (organelles only exist inside real cytoplasm, so this recovers
-a non-trivial, data-driven footprint even without a hand-drawn outline) --
-NOT literally "the whole array." Flagged explicitly in the per-cell summary
-output (cell_region_source column) so this approximation is never silently
-mistaken for a real annotation; trivial to swap for a real file later if
-one turns out to exist.
-
 Unattended-safety: every cell wrapped in its own try/except so one failure
 doesn't stop the batch; flush=True throughout for real-time log visibility
 (v1 of the Bayesian work lost hours to NOT having this).
@@ -57,7 +40,6 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import tifffile
-from scipy import ndimage as ndi
 from scipy.spatial import Delaunay, ConvexHull, cKDTree
 from skimage.measure import regionprops
 
@@ -68,18 +50,16 @@ from utils import load_semantic_sample, read_imagej_scale, stack_zslice_export, 
 from analyze_mito_spacing import edge_is_blocked, N_SEGMENT_SAMPLES  # reuse the already-validated pruning check
 
 DATA_DIR = Path(__file__).parent
-SPLIT_DIR = DATA_DIR / "outputs_skeleton_split_naivews"
-OUT_DIR = SPLIT_DIR / "comparison"
-NMAT2_SAMPLE_DIR = SEMANTIC_DIR / "nmat_nhs_tom20_2_airyscanprocessing_1_predicted_mito2d"
-NMAT2_CELL_REGION_MARGIN_UM = 3.0  # dilation margin around mito+nucleus footprint, approximating tissue extent
+SPLIT_DIR = DATA_DIR / "outputs_final"
+OUT_DIR = SPLIT_DIR / "comparison" / "spatial"
 
 # Same (sample, cell_value) -> (condition, cell_label) mapping used throughout
 # this session's stats scripts (export_permutation_stats.py etc.) -- kept
-# identical for direct comparability. nmat2 handled separately below (no
-# cell_value / QuPath Cell annotation -- see module docstring).
+# identical for direct comparability.
 FILE_MAP = {
     ("nmat_nhs_tom20_airyscanprocessing", 1): ("Control", "nmat_cell1"),
     ("nmat_nhs_tom20_airyscanprocessing", 2): ("Control", "nmat_cell2"),
+    ("2_nsc2_1_trial_nhsesterstarred_dapi_airyscan_processing", 1): ("Control", "2_nsc2_1_trial"),
     ("bn_nhsesterstarred_tom20488_1_airyscan_processing", 1): ("BD", "bn_1"),
     ("bn_nhsesterstarred_tom20488_2_airyscan_processing", 1): ("BD", "bn_2"),
     ("bn_nhsesterstarred_tom20488_3_airyscan_processing", 1): ("BD", "bn_3"),
@@ -87,8 +67,6 @@ FILE_MAP = {
     ("nbmp_tom20_2_airyscan_processing", 1): ("BMP4", "nbmp_tom20_2"),
     ("nbmp_tom20_3_airyscan_processing", 1): ("BMP4", "nbmp_tom20_3"),
 }
-NMAT2_ENTRY = ("Control", "nmat2")
-NMAT2_FEATURES_PATH = DATA_DIR / "outputs" / "nmat_nhs_tom20_2_airyscanprocessing_1_predicted_mito2d" / "mito_features.tsv"
 
 
 def unique_edges_from_delaunay(tri):
@@ -162,46 +140,29 @@ def process_cell(sample_name, cell_value, condition, cell_label):
     log_prefix = f"{sample_name}/cell{cell_value}"
     cell_region_source = "annotated"
 
-    if cell_value is None:  # nmat2: no QuPath Cell annotation exists -- see module docstring
-        sample_dir = NMAT2_SAMPLE_DIR
-        image, mito_mask, nucleus = load_semantic_sample(sample_dir)
-        labels_path = sample_dir / "labels" / "mito_instances.tif"
-        lbl_crop = tifffile.imread(labels_path) if labels_path.exists() else label_instances(
-            mito_mask, has_border=bool(mito_mask.max() > 1))
-        nuc_crop = nucleus.astype(bool)
+    split_path = SPLIT_DIR / sample_name / f"cell{cell_value}" / "mito_instances_split.tif"
+    if not split_path.exists():
+        raise FileNotFoundError(f"no split labels at {split_path}")
+    lbl_crop = tifffile.imread(split_path)
 
-        xy_pixel_um, z_spacing_um = read_imagej_scale(sample_dir / "image.tif")
-        scale_zyx = (z_spacing_um / EXPANSION_FACTOR, xy_pixel_um / EXPANSION_FACTOR, xy_pixel_um / EXPANSION_FACTOR)
-        organelle_footprint = (lbl_crop > 0) | nuc_crop
-        dist_to_organelle = ndi.distance_transform_edt(~organelle_footprint, sampling=scale_zyx)
-        cell_region_crop = dist_to_organelle <= NMAT2_CELL_REGION_MARGIN_UM
-        cell_region_source = f"approximated_dilated_organelles_{NMAT2_CELL_REGION_MARGIN_UM}um"
-        print(f"  {log_prefix}: NO annotated cell boundary -- approximating tissue extent as mito+nucleus "
-              f"footprint dilated {NMAT2_CELL_REGION_MARGIN_UM}um ({cell_region_crop.mean()*100:.1f}% of crop)")
-    else:
-        split_path = SPLIT_DIR / sample_name / f"cell{cell_value}" / "mito_instances_split.tif"
-        if not split_path.exists():
-            raise FileNotFoundError(f"no split labels at {split_path}")
-        lbl_crop = tifffile.imread(split_path)
+    sample_dir = SEMANTIC_DIR / sample_name
+    image, mito_mask, nucleus = load_semantic_sample(sample_dir)
+    labels = label_instances(mito_mask, has_border=bool(mito_mask.max() > 1))
+    prefix = find_cell_export_prefix(CELLS_DIR, sample_name)
+    cell_mask = stack_zslice_export(CELLS_DIR, prefix)
 
-        sample_dir = SEMANTIC_DIR / sample_name
-        image, mito_mask, nucleus = load_semantic_sample(sample_dir)
-        labels = label_instances(mito_mask, has_border=bool(mito_mask.max() > 1))
-        prefix = find_cell_export_prefix(CELLS_DIR, sample_name)
-        cell_mask = stack_zslice_export(CELLS_DIR, prefix)
+    nuc_crop = cell_region_crop = None
+    for cv, _img_crop, _lbl_crop, nuc_c, cell_region_c in get_cell_crops(image, labels, nucleus, cell_mask):
+        if cv == cell_value:
+            nuc_crop, cell_region_crop = nuc_c, cell_region_c
+            break
+    if nuc_crop is None:
+        raise RuntimeError(f"cell{cell_value} not found via get_cell_crops for {sample_name}")
+    if lbl_crop.shape != nuc_crop.shape:
+        raise RuntimeError(f"shape mismatch: split labels {lbl_crop.shape} vs masks {nuc_crop.shape}")
 
-        nuc_crop = cell_region_crop = None
-        for cv, _img_crop, _lbl_crop, nuc_c, cell_region_c in get_cell_crops(image, labels, nucleus, cell_mask):
-            if cv == cell_value:
-                nuc_crop, cell_region_crop = nuc_c, cell_region_c
-                break
-        if nuc_crop is None:
-            raise RuntimeError(f"cell{cell_value} not found via get_cell_crops for {sample_name}")
-        if lbl_crop.shape != nuc_crop.shape:
-            raise RuntimeError(f"shape mismatch: split labels {lbl_crop.shape} vs masks {nuc_crop.shape}")
-
-        xy_pixel_um, z_spacing_um = read_imagej_scale(sample_dir / "image.tif")
-        scale_zyx = (z_spacing_um / EXPANSION_FACTOR, xy_pixel_um / EXPANSION_FACTOR, xy_pixel_um / EXPANSION_FACTOR)
+    xy_pixel_um, z_spacing_um = read_imagej_scale(sample_dir / "image.tif")
+    scale_zyx = (z_spacing_um / EXPANSION_FACTOR, xy_pixel_um / EXPANSION_FACTOR, xy_pixel_um / EXPANSION_FACTOR)
 
     props = regionprops(lbl_crop)
     lbls = np.array([p.label for p in props])
@@ -217,8 +178,7 @@ def process_cell(sample_name, cell_value, condition, cell_label):
     # inconsistency (found 2026-07-31 while checking the reannotated
     # nbmp_tom20_2: 287 raw labels vs 83 in its features TSV), not specific to
     # any one cell -- confirmed present for nbmp_cx43_1 (144 vs 124) too.
-    features_tsv_path = NMAT2_FEATURES_PATH if cell_value is None else (
-        SPLIT_DIR / sample_name / f"cell{cell_value}" / "mito_features.tsv")
+    features_tsv_path = SPLIT_DIR / sample_name / f"cell{cell_value}" / "mito_features.tsv"
     keep_labels = set(pd.read_csv(features_tsv_path, sep="\t")["label"].astype(int))
     keep_mask = np.array([int(l) in keep_labels for l in lbls])
     lbls, centroids_vox, centroids_um = lbls[keep_mask], centroids_vox[keep_mask], centroids_um[keep_mask]
@@ -244,7 +204,6 @@ def process_cell(sample_name, cell_value, condition, cell_label):
 def _main():
     run_start = time.time()
     all_targets = [(s, c, cond, cl) for (s, c), (cond, cl) in FILE_MAP.items()]
-    all_targets.append((NMAT2_SAMPLE_DIR.name, None, *NMAT2_ENTRY))
     print(f"Delaunay analysis -- {len(all_targets)} cells targeted (9 total, 3/condition)\n")
 
     summaries = []

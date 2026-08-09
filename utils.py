@@ -1000,6 +1000,58 @@ def compute_radial_membrane_profile(
     return pd.DataFrame(records)
 
 
+def compute_radial_relative_membrane_depth_profile(
+    labels: np.ndarray,
+    nucleus_mask: np.ndarray,
+    cell_mask: np.ndarray,
+    scale_zyx: tuple[float, float, float],
+    n_bins: int = 20,
+) -> pd.DataFrame:
+    """
+    Same distance-to-membrane convention as compute_radial_membrane_profile,
+    but each cell's distance is normalized by ITS OWN maximum before binning
+    (0 = at the membrane, 1 = that cell's own deepest/geometric-center
+    point) -- corrects for cell-to-cell/condition-to-condition differences
+    in absolute cell thickness, which the raw (absolute-um) distance-to-
+    membrane profile can't. Fixed n_bins across [0, 1] (not a fixed bin
+    WIDTH in um, unlike the absolute-distance profiles) so every cell
+    contributes to the same aligned set of relative_depth values, needed for
+    a sensible per-bin mean/fill_between across cells.
+
+    Returns a DataFrame with columns: relative_depth (bin's left edge),
+    cytoplasm_voxels, mito_voxels, mito_fraction.
+    """
+    from scipy.ndimage import distance_transform_edt
+
+    cytoplasm = cell_mask.astype(bool) & ~nucleus_mask.astype(bool)
+    dist_map = distance_transform_edt(cell_mask.astype(bool), sampling=scale_zyx)
+
+    cyto_dist = dist_map[cytoplasm]
+    mito_bool = (labels > 0)[cytoplasm]
+
+    if cyto_dist.size == 0 or cyto_dist.max() == 0:
+        return pd.DataFrame(columns=["relative_depth", "cytoplasm_voxels", "mito_voxels", "mito_fraction"])
+
+    relative_dist = cyto_dist / cyto_dist.max()
+    bin_edges = np.linspace(0.0, 1.0, n_bins + 1)
+    bin_idx = np.clip(np.digitize(relative_dist, bin_edges) - 1, 0, n_bins - 1)
+
+    cyto_counts = np.bincount(bin_idx, minlength=n_bins)
+    mito_counts = np.bincount(bin_idx[mito_bool], minlength=n_bins)
+
+    records = [
+        {
+            "relative_depth": float(bin_edges[i]),
+            "cytoplasm_voxels": int(cyto_counts[i]),
+            "mito_voxels": int(mito_counts[i]),
+            "mito_fraction": float(mito_counts[i] / cyto_counts[i]),
+        }
+        for i in range(n_bins)
+        if cyto_counts[i] > 0
+    ]
+    return pd.DataFrame(records)
+
+
 # ---------------------------------------------------------------------------
 # Colormap volume builder
 # ---------------------------------------------------------------------------

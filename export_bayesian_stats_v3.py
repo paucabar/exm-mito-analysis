@@ -39,10 +39,11 @@ import pymc as pm
 import arviz as az
 from pathlib import Path
 
-DATA_ROOT = Path("outputs_skeleton_split_naivews")
+DATA_ROOT = Path("outputs_final")
 FILE_MAP = {
     "nmat_nhs_tom20_airyscanprocessing/cell1/mito_features.tsv": ("Control", "nmat_cell1"),
     "nmat_nhs_tom20_airyscanprocessing/cell2/mito_features.tsv": ("Control", "nmat_cell2"),
+    "2_nsc2_1_trial_nhsesterstarred_dapi_airyscan_processing/cell1/mito_features.tsv": ("Control", "2_nsc2_1_trial"),
     "bn_nhsesterstarred_tom20488_1_airyscan_processing/cell1/mito_features.tsv": ("BD", "bn_1"),
     "bn_nhsesterstarred_tom20488_2_airyscan_processing/cell1/mito_features.tsv": ("BD", "bn_2"),
     "bn_nhsesterstarred_tom20488_3_airyscan_processing/cell1/mito_features.tsv": ("BD", "bn_3"),
@@ -50,7 +51,6 @@ FILE_MAP = {
     "nbmp_tom20_2_airyscan_processing/cell1/mito_features.tsv": ("BMP4", "nbmp_tom20_2"),
     "nbmp_tom20_3_airyscan_processing/cell1/mito_features.tsv": ("BMP4", "nbmp_tom20_3"),
 }
-NMAT2_PATH = Path("outputs") / "nmat_nhs_tom20_2_airyscanprocessing_1_predicted_mito2d" / "mito_features.tsv"
 
 CONDITIONS = ["Control", "BD", "BMP4"]
 
@@ -62,10 +62,6 @@ def load_all():
         df["condition"] = cond
         df["cell"] = cell
         rows.append(df)
-    df = pd.read_csv(NMAT2_PATH, sep="\t")
-    df["condition"] = "Control"
-    df["cell"] = "nmat2"
-    rows.append(df)
     return pd.concat(rows, ignore_index=True, sort=False)
 
 

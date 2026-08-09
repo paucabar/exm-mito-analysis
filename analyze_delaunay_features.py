@@ -33,9 +33,12 @@ single-continuous-score plots).
 
 FEATURES tested: elongation_index, flatness_index, sphericity, solidity,
 skeleton_length_um, n_branches, volume_um3, dist_to_nucleus_um,
-nearest_neighbor_dist_um -- the morphometric/spatial columns this project
-has validated as trustworthy this session. dist_to_membrane_um excluded
-(nmat2 lacks it, same as export_cell_level_comparison.py's handling).
+dist_to_membrane_um, nearest_neighbor_dist_um -- the morphometric/spatial
+columns this project has validated as trustworthy this session. (Previously
+dist_to_membrane_um was excluded because the wrongly-included `nmat2` had no
+cell-boundary annotation to compute it from -- now that the real Control 3rd
+cell `2_nsc2_1_trial` is a normal per-cell sample with a real annotation,
+this restriction no longer applies.)
 
 27 total (feature x statistic) comparisons per condition pair -- reported
 honestly as an exploratory sweep, no multiple-comparison correction (matches
@@ -53,9 +56,9 @@ from esda.geary import Geary
 from libpysal.weights import W
 
 DATA_DIR = Path(__file__).parent
-SPLIT_ROOT = DATA_DIR / "outputs_skeleton_split_naivews"
-EDGES_PATH = SPLIT_ROOT / "comparison" / "delaunay_edges.tsv"
-COMPARISON_DIR = SPLIT_ROOT / "comparison"
+SPLIT_ROOT = DATA_DIR / "outputs_final"
+EDGES_PATH = SPLIT_ROOT / "comparison" / "spatial" / "delaunay_edges.tsv"
+COMPARISON_DIR = SPLIT_ROOT / "comparison" / "spatial"
 
 CONDITIONS = ["Control", "BD", "BMP4"]
 COND_COLOR = {"Control": "#2a78d6", "BMP4": "#eb6834", "BD": "#1baf7a"}
@@ -72,13 +75,13 @@ FEATURES_PATHS = {
     "nbmp_cx43_1": SPLIT_ROOT / "nbmp_nhsesterstarred_cx43_488_1_airyscan_processing" / "cell1" / "mito_features.tsv",
     "nbmp_tom20_2": SPLIT_ROOT / "nbmp_tom20_2_airyscan_processing" / "cell1" / "mito_features.tsv",
     "nbmp_tom20_3": SPLIT_ROOT / "nbmp_tom20_3_airyscan_processing" / "cell1" / "mito_features.tsv",
-    "nmat2": DATA_DIR / "outputs" / "nmat_nhs_tom20_2_airyscanprocessing_1_predicted_mito2d" / "mito_features.tsv",
+    "2_nsc2_1_trial": SPLIT_ROOT / "2_nsc2_1_trial_nhsesterstarred_dapi_airyscan_processing" / "cell1" / "mito_features.tsv",
 }
 
 FEATURES = [
     "elongation_index", "flatness_index", "sphericity", "solidity",
     "skeleton_length_um", "n_branches", "volume_um3",
-    "dist_to_nucleus_um", "nearest_neighbor_dist_um",
+    "dist_to_nucleus_um", "dist_to_membrane_um", "nearest_neighbor_dist_um",
 ]
 
 

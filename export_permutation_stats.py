@@ -26,10 +26,11 @@ import numpy as np
 import pandas as pd
 from pathlib import Path
 
-DATA_ROOT = Path("outputs_skeleton_split_naivews")
+DATA_ROOT = Path("outputs_final")
 FILE_MAP = {
     "nmat_nhs_tom20_airyscanprocessing/cell1/mito_features.tsv": ("Control", "nmat_cell1"),
     "nmat_nhs_tom20_airyscanprocessing/cell2/mito_features.tsv": ("Control", "nmat_cell2"),
+    "2_nsc2_1_trial_nhsesterstarred_dapi_airyscan_processing/cell1/mito_features.tsv": ("Control", "2_nsc2_1_trial"),
     "bn_nhsesterstarred_tom20488_1_airyscan_processing/cell1/mito_features.tsv": ("BD", "bn_1"),
     "bn_nhsesterstarred_tom20488_2_airyscan_processing/cell1/mito_features.tsv": ("BD", "bn_2"),
     "bn_nhsesterstarred_tom20488_3_airyscan_processing/cell1/mito_features.tsv": ("BD", "bn_3"),
@@ -37,11 +38,6 @@ FILE_MAP = {
     "nbmp_tom20_2_airyscan_processing/cell1/mito_features.tsv": ("BMP4", "nbmp_tom20_2"),
     "nbmp_tom20_3_airyscan_processing/cell1/mito_features.tsv": ("BMP4", "nbmp_tom20_3"),
 }
-# whole-image, no per-cell crop / no split -- always the original unsplit
-# file. Omitting this drops Control to n=2 cells, which structurally caps
-# this test's minimum p-value at 0.1 against Control regardless of effect
-# size -- caught only after initially forgetting it (see project memory).
-NMAT2_PATH = Path("outputs") / "nmat_nhs_tom20_2_airyscanprocessing_1_predicted_mito2d" / "mito_features.tsv"
 METRICS = ["skeleton_length_um", "n_branches", "elongation", "sphericity", "volume_um3", "solidity",
            "elongation_index", "flatness_index"]
 
@@ -53,21 +49,12 @@ def load_cell_means():
         df["condition"] = cond
         df["cell"] = cell
         rows.append(df)
-    df = pd.read_csv(NMAT2_PATH, sep="\t")
-    df["condition"] = "Control"
-    df["cell"] = "nmat2"
-    rows.append(df)
     raw = pd.concat(rows, ignore_index=True, sort=False)
     # sphericity's has_sphericity==False rows are placeholder sphericity=0.0
     # for objects too small for a meaningful surface mesh (see utils.py's
     # compute_sphericity) -- excluded before averaging so they don't drag a
     # cell's mean down artificially, same masking already used in
-    # export_instance_stats_comparison.py's per_cell_means(). nmat2 predates
-    # the metrics overhaul entirely (no sphericity/has_sphericity column at
-    # all) -- fillna(False) before the bool cast so its NaN rows are
-    # excluded rather than raising or silently coercing to True, which
-    # correctly drops Control to n=2 cells for sphericity ONLY (nmat_cell1,
-    # nmat_cell2 -- nmat2 has no sphericity data to contribute).
+    # export_instance_stats_comparison.py's per_cell_means().
     has_sph = raw["has_sphericity"] if "has_sphericity" in raw.columns else pd.Series(False, index=raw.index)
     sph_valid = has_sph.fillna(False).astype(bool) & raw["sphericity"].notna()
     # solidity/elongation_index/flatness_index have no placeholder-false
@@ -75,8 +62,8 @@ def load_cell_means():
     # of these columns, pd.concat would NaN-fill it and plain groupby().mean()
     # (skipna) already gives that cell a NaN per-cell mean, correctly caught
     # by _main()'s existing NaN-drop logic below. As of the 2026-08-01
-    # backfill (backfill_elongation_flatness.py), all 9 cells including
-    # nmat2 have every column -- this is a safety net, not an active gap.
+    # backfill (backfill_elongation_flatness.py), all 9 cells have every
+    # column -- this is a safety net, not an active gap.
     means = raw.groupby(["condition", "cell"])[
         ["skeleton_length_um", "n_branches", "elongation", "volume_um3", "solidity",
          "elongation_index", "flatness_index"]
@@ -120,10 +107,9 @@ def _main():
 
     for metric in METRICS:
         vals = means[metric].values
-        # sphericity: nmat2 has no sphericity data at all (predates the
-        # metrics overhaul) -- drop that one NaN cell rather than propagate
-        # NaN into the whole test, dropping Control to n=2 for THIS metric
-        # only (nmat_cell1, nmat_cell2).
+        # safety net: drop any cell with a NaN mean for THIS metric rather
+        # than propagate NaN into the whole test (all 9 cells currently have
+        # every column, so this shouldn't trigger in practice).
         valid = ~np.isnan(vals)
         vals_m, cond_order_m = vals[valid], [c for c, v in zip(cond_order, valid) if v]
         n_note = "" if valid.all() else f"  (n={sum(valid)}/{len(valid)} cells -- {[c for c, v in zip(cell_order, valid) if not v]} missing this metric)"

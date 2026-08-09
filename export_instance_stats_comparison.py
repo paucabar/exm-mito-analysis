@@ -45,8 +45,8 @@ import matplotlib.pyplot as plt
 from pathlib import Path
 
 ROOT = Path(__file__).parent
-DATA_ROOT = ROOT / os.environ.get("MITO_NETWORKNESS_DATA_ROOT", "outputs_skeleton_split_naivews")
-COMPARISON_DIR = Path(os.environ.get("MITO_NETWORKNESS_OUTPUT_DIR", str(ROOT / "outputs_skeleton_split_naivews" / "comparison")))
+DATA_ROOT = ROOT / os.environ.get("MITO_NETWORKNESS_DATA_ROOT", "outputs_final")
+COMPARISON_DIR = Path(os.environ.get("MITO_NETWORKNESS_OUTPUT_DIR", str(ROOT / "outputs_final" / "comparison" / "morphology")))
 COMPARISON_DIR.mkdir(parents=True, exist_ok=True)
 
 COND_COLOR = {"Control": "#2a78d6", "BMP4": "#eb6834", "BD": "#1baf7a"}
@@ -55,6 +55,7 @@ CONDITIONS = ["Control", "BD", "BMP4"]
 FILE_MAP = {
     "nmat_nhs_tom20_airyscanprocessing/cell1/mito_features.tsv": ("Control", "nmat cell1"),
     "nmat_nhs_tom20_airyscanprocessing/cell2/mito_features.tsv": ("Control", "nmat cell2"),
+    "2_nsc2_1_trial_nhsesterstarred_dapi_airyscan_processing/cell1/mito_features.tsv": ("Control", "2_nsc2_1_trial"),
     "bn_nhsesterstarred_tom20488_1_airyscan_processing/cell1/mito_features.tsv": ("BD", "bn_1"),
     "bn_nhsesterstarred_tom20488_2_airyscan_processing/cell1/mito_features.tsv": ("BD", "bn_2"),
     "bn_nhsesterstarred_tom20488_3_airyscan_processing/cell1/mito_features.tsv": ("BD", "bn_3"),
@@ -62,9 +63,6 @@ FILE_MAP = {
     "nbmp_tom20_2_airyscan_processing/cell1/mito_features.tsv": ("BMP4", "nbmp_tom20_2"),
     "nbmp_tom20_3_airyscan_processing/cell1/mito_features.tsv": ("BMP4", "nbmp_tom20_3"),
 }
-# whole-image, no per-cell crop -- not covered by naive-watershed splitting
-# (no whole-image code path exists), so always the original unsplit file.
-NMAT2_PATH = ROOT / "outputs" / "nmat_nhs_tom20_2_airyscanprocessing_1_predicted_mito2d" / "mito_features.tsv"
 
 METRICS = [
     ("skeleton_length_um", "Skeleton length (um)", False),
@@ -85,10 +83,6 @@ def load_all():
         df["condition"] = cond
         df["cell"] = cell
         rows.append(df)
-    df = pd.read_csv(NMAT2_PATH, sep="\t")
-    df["condition"] = "Control"
-    df["cell"] = "nmat2 (whole image, unsplit)"
-    rows.append(df)
     all_df = pd.concat(rows, ignore_index=True, sort=False)
     # has_sphericity / has_skeleton mark objects where that specific metric
     # couldn't be computed (too small, degenerate mesh, etc.) -- exclude

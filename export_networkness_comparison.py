@@ -12,8 +12,8 @@ project_networkness_analysis memory for the full reasoning:
   still reflects real local mitochondrial density/complexity, so exact
   instance boundaries don't matter for a per-bin classification question).
 - The 3 SINGLE-CONTINUOUS-SCORE plots (weighted_mean, high_only,
-  size_weighted_volume) use the SPLIT outputs_skeleton_split_naivews tree
-  instead (switched 2026-08-01) -- these are volume/mass-weighted averages,
+  size_weighted_volume) use the SPLIT outputs_final tree instead (switched
+  2026-08-01) -- these are volume/mass-weighted averages,
   which a single unsplit giant network object can dominate almost by itself
   (confirmed: switching to split data cut networkness_weighted_mean's
   Control-BD diff from +112.8 to +5.1, and REVERSED size_weighted_volume's
@@ -21,10 +21,6 @@ project_networkness_analysis memory for the full reasoning:
   finding change). The bin-based question ("how much material sits at each
   complexity level") is fairly insensitive to exact split boundaries; a
   mass-weighted AVERAGE is not.
-
-nmat2 (whole-image, no per-cell crop) is NOT part of any split tree -- no
-whole-image naive-watershed code exists -- so it's always read from the
-original outputs/ regardless of which data source is in use.
 
 See export_condition_comparison.py for the sibling radial/per-cell plots
 this complements.
@@ -40,8 +36,8 @@ from scipy import stats
 
 ROOT = Path(__file__).parent
 UNSPLIT_DATA_ROOT = ROOT / os.environ.get("MITO_NETWORKNESS_DATA_ROOT", "outputs")
-SPLIT_DATA_ROOT = ROOT / os.environ.get("MITO_NETWORKNESS_SPLIT_DATA_ROOT", "outputs_skeleton_split_naivews")
-COMPARISON_DIR = Path(os.environ.get("MITO_NETWORKNESS_OUTPUT_DIR", str(ROOT / "outputs" / "comparison")))
+SPLIT_DATA_ROOT = ROOT / os.environ.get("MITO_NETWORKNESS_SPLIT_DATA_ROOT", "outputs_final")
+COMPARISON_DIR = Path(os.environ.get("MITO_NETWORKNESS_OUTPUT_DIR", str(ROOT / "outputs_final" / "comparison" / "networkness")))
 COMPARISON_DIR.mkdir(parents=True, exist_ok=True)
 
 COND_COLOR = {"Control": "#2a78d6", "BMP4": "#eb6834", "BD": "#1baf7a"}
@@ -52,6 +48,7 @@ BINS = ["Unramified\n(1)", "Low\n(2-5)", "Mid\n(6-15)", "High\n(16+)"]
 FILE_MAP = {
     "nmat_nhs_tom20_airyscanprocessing/cell1/mito_features.tsv": ("Control", "nmat cell1"),
     "nmat_nhs_tom20_airyscanprocessing/cell2/mito_features.tsv": ("Control", "nmat cell2"),
+    "2_nsc2_1_trial_nhsesterstarred_dapi_airyscan_processing/cell1/mito_features.tsv": ("Control", "2_nsc2_1_trial"),
     "bn_nhsesterstarred_tom20488_1_airyscan_processing/cell1/mito_features.tsv": ("BD", "bn_1"),
     "bn_nhsesterstarred_tom20488_2_airyscan_processing/cell1/mito_features.tsv": ("BD", "bn_2"),
     "bn_nhsesterstarred_tom20488_3_airyscan_processing/cell1/mito_features.tsv": ("BD", "bn_3"),
@@ -59,16 +56,12 @@ FILE_MAP = {
     "nbmp_tom20_2_airyscan_processing/cell1/mito_features.tsv": ("BMP4", "nbmp_tom20_2"),
     "nbmp_tom20_3_airyscan_processing/cell1/mito_features.tsv": ("BMP4", "nbmp_tom20_3"),
 }
-# always the original (unsplit) whole-image file -- no split tree has one
-NMAT2_PATH = ROOT / "outputs" / "nmat_nhs_tom20_2_airyscanprocessing_1_predicted_mito2d" / "mito_features.tsv"
 
 
 def load_all(data_root):
-    """Load every mito_features.tsv in FILE_MAP (from data_root) plus the
-    always-original nmat2 whole-image file, tagged with condition/cell, with
-    n_branches NaN (the nmat2 file's older schema, no has_skeleton column)
-    filled to 0 -- same "no skeleton extracted" case as the explicit 0s in
-    the other files, just encoded differently there."""
+    """Load every mito_features.tsv in FILE_MAP (from data_root), tagged with
+    condition/cell, with n_branches NaN filled to 0 -- "no skeleton
+    extracted" case."""
     rows = []
     for rel_path, (cond, cell) in FILE_MAP.items():
         df = pd.read_csv(data_root / rel_path, sep="\t")
@@ -76,11 +69,6 @@ def load_all(data_root):
         df["condition"] = cond
         df["cell"] = cell
         rows.append(df)
-    df = pd.read_csv(NMAT2_PATH, sep="\t")
-    df["n_branches"] = df["n_branches"].fillna(0)
-    df["condition"] = "Control"
-    df["cell"] = "nmat2 (whole image, unsplit)"
-    rows.append(df)
     return pd.concat(rows, ignore_index=True)
 
 
@@ -111,7 +99,7 @@ raw_unsplit["branch_bin"] = bin_by_branches_incl_zero(raw_unsplit["n_branches"].
 raw_split = load_all(SPLIT_DATA_ROOT)
 raw_split["branch_bin"] = bin_by_branches_incl_zero(raw_split["n_branches"].values)
 _BIN_ORDER = ["0-1 (unramified)", "2-5 (low)", "6-15 (mid)", "16+ (high)"]
-_CELL_ORDER = list(FILE_MAP.values())  # (condition, cell) in FILE_MAP's own order, nmat2 appended after
+_CELL_ORDER = list(FILE_MAP.values())  # (condition, cell) in FILE_MAP's own order
 
 
 def _sums_by_cell(raw_df, value_col):
@@ -119,11 +107,9 @@ def _sums_by_cell(raw_df, value_col):
     for (cond, cell), g in raw_df.groupby(["condition", "cell"]):
         sums = g.groupby("branch_bin")[value_col].sum().reindex(_BIN_ORDER, fill_value=0.0)
         out[cond][cell] = sums.tolist()
-    # stable display order: FILE_MAP's own order per condition, nmat2 last for Control
+    # stable display order: FILE_MAP's own order per condition
     for cond in CONDITIONS:
         order = [cell for c, cell in _CELL_ORDER if c == cond]
-        if cond == "Control":
-            order = order + ["nmat2 (whole image, unsplit)"]
         out[cond] = {k: out[cond][k] for k in order if k in out[cond]}
     return out
 

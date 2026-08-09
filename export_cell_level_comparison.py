@@ -25,11 +25,12 @@ from pathlib import Path
 
 COND_COLOR = {"Control": "#2a78d6", "BMP4": "#eb6834", "BD": "#1baf7a"}
 CONDITIONS = ["Control", "BD", "BMP4"]
-DATA_ROOT = Path("outputs_skeleton_split_naivews")
-COMPARISON_DIR = DATA_ROOT / "comparison"
+DATA_ROOT = Path("outputs_final")
+COMPARISON_DIR = DATA_ROOT / "comparison" / "morphology"
 FILE_MAP = {
     "nmat_nhs_tom20_airyscanprocessing/cell1": ("Control", "nmat_cell1"),
     "nmat_nhs_tom20_airyscanprocessing/cell2": ("Control", "nmat_cell2"),
+    "2_nsc2_1_trial_nhsesterstarred_dapi_airyscan_processing/cell1": ("Control", "2_nsc2_1_trial"),
     "bn_nhsesterstarred_tom20488_1_airyscan_processing/cell1": ("BD", "bn_1"),
     "bn_nhsesterstarred_tom20488_2_airyscan_processing/cell1": ("BD", "bn_2"),
     "bn_nhsesterstarred_tom20488_3_airyscan_processing/cell1": ("BD", "bn_3"),
@@ -37,7 +38,6 @@ FILE_MAP = {
     "nbmp_tom20_2_airyscan_processing/cell1": ("BMP4", "nbmp_tom20_2"),
     "nbmp_tom20_3_airyscan_processing/cell1": ("BMP4", "nbmp_tom20_3"),
 }
-NMAT2_DIR = Path("outputs") / "nmat_nhs_tom20_2_airyscanprocessing_1_predicted_mito2d"
 METRICS = ["total_mito_volume_um3", "n_objects", "total_skeleton_length_um",
            "mean_dist_to_nucleus_um", "mean_dist_to_membrane_um"]
 
@@ -53,8 +53,8 @@ def load_cell_row(cell_dir: Path, condition: str, cell_label: str) -> dict:
         total_volume = float(summary["total_mito_volume_um3"])
         n_objects = int(summary["n_objects"])
     else:
-        # nmat2 (whole-image sample) has no cell_summary.tsv -- derive
-        # directly from mito_features.tsv instead.
+        # fallback if cell_summary.tsv is ever missing -- derive directly
+        # from mito_features.tsv instead.
         total_volume = float(features["volume_um3"].sum())
         n_objects = len(features)
     return {
@@ -73,7 +73,6 @@ def load_all() -> pd.DataFrame:
     rows = []
     for rel, (cond, cell) in FILE_MAP.items():
         rows.append(load_cell_row(DATA_ROOT / rel, cond, cell))
-    rows.append(load_cell_row(NMAT2_DIR, "Control", "nmat2"))
     return pd.DataFrame(rows)
 
 

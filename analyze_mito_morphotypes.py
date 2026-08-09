@@ -36,7 +36,7 @@ from sklearn.metrics import adjusted_rand_score
 from analyze_delaunay_features import FEATURES_PATHS
 
 DATA_DIR = Path(__file__).parent
-COMPARISON_DIR = DATA_DIR / "outputs_skeleton_split_naivews" / "comparison"
+COMPARISON_DIR = DATA_DIR / "outputs_final" / "comparison" / "spatial"
 
 CONDITIONS = ["Control", "BD", "BMP4"]
 COND_COLOR = {"Control": "#2a78d6", "BMP4": "#eb6834", "BD": "#1baf7a"}
@@ -56,7 +56,15 @@ def load_pooled():
         df = pd.read_csv(path, sep="\t")
         # condition lookup: FEATURES_PATHS keys are cell labels, need condition too --
         # reconstruct from the same convention used everywhere else this session.
-        cond = "Control" if cell.startswith("nmat") else ("BD" if cell.startswith("bn") else "BMP4")
+        # NOTE: prefix-based, not a dict lookup -- "2_nsc2_1_trial" doesn't start
+        # with "nmat" or "bn", so it needs an explicit check, not just the
+        # startswith("bn") fallback-to-BMP4 logic below.
+        if cell.startswith("nmat") or cell == "2_nsc2_1_trial":
+            cond = "Control"
+        elif cell.startswith("bn"):
+            cond = "BD"
+        else:
+            cond = "BMP4"
         df["condition"] = cond
         df["cell"] = cell
         rows.append(df)
