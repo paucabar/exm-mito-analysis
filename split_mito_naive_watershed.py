@@ -39,7 +39,9 @@ from split_mito_skeleton import (
 from utils import check_memory_safety, label_instances, load_semantic_sample, read_imagej_scale, stack_zslice_export
 
 DATA_DIR = Path(__file__).parent
-SPLIT_OUTPUT_DIR = DATA_DIR / "outputs_final"
+# MITO_SPLIT_OUTPUT_DIR: override for parameter-sweep runs that shouldn't
+# overwrite the canonical outputs_final/ tree -- default unchanged.
+SPLIT_OUTPUT_DIR = DATA_DIR / os.environ.get("MITO_SPLIT_OUTPUT_DIR", "outputs_final")
 
 MIN_DIST_UM = float(os.environ.get("MITO_NAIVEWS_MIN_DIST_UM", "0.8"))
 MIN_SPLIT_FRAGMENT_UM3 = 0.02
