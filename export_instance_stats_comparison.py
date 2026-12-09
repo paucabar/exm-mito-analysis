@@ -55,7 +55,7 @@ CONDITIONS = ["Control", "BD", "BMP4"]
 FILE_MAP = {
     "nmat_nhs_tom20_airyscanprocessing/cell1/mito_features.tsv": ("Control", "nmat cell1"),
     "nmat_nhs_tom20_airyscanprocessing/cell2/mito_features.tsv": ("Control", "nmat cell2"),
-    "2_nsc2_1_trial_nhsesterstarred_dapi_airyscan_processing/cell1/mito_features.tsv": ("Control", "2_nsc2_1_trial"),
+    "nmat_nhs_tom20_2_airyscanprocessing/cell1/mito_features.tsv": ("Control", "nmat2"),
     "bn_nhsesterstarred_tom20488_1_airyscan_processing/cell1/mito_features.tsv": ("BD", "bn_1"),
     "bn_nhsesterstarred_tom20488_2_airyscan_processing/cell1/mito_features.tsv": ("BD", "bn_2"),
     "bn_nhsesterstarred_tom20488_3_airyscan_processing/cell1/mito_features.tsv": ("BD", "bn_3"),
@@ -224,8 +224,9 @@ def plot_metric(df, metric_col, ylabel, log_scale, fname):
         fontsize=7.5, color="#555555", ha="left", va="top", wrap=True,
     )
     fig.savefig(COMPARISON_DIR / fname, dpi=150, bbox_inches="tight")
+    fig.savefig(COMPARISON_DIR / Path(fname).with_suffix(".pdf"), bbox_inches="tight")
     plt.close(fig)
-    print(f"Saved -> {COMPARISON_DIR / fname}")
+    print(f"Saved -> {COMPARISON_DIR / fname} (+ .pdf)")
 
 
 def _main():

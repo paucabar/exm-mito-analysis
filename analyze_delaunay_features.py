@@ -75,7 +75,7 @@ FEATURES_PATHS = {
     "nbmp_cx43_1": SPLIT_ROOT / "nbmp_nhsesterstarred_cx43_488_1_airyscan_processing" / "cell1" / "mito_features.tsv",
     "nbmp_tom20_2": SPLIT_ROOT / "nbmp_tom20_2_airyscan_processing" / "cell1" / "mito_features.tsv",
     "nbmp_tom20_3": SPLIT_ROOT / "nbmp_tom20_3_airyscan_processing" / "cell1" / "mito_features.tsv",
-    "2_nsc2_1_trial": SPLIT_ROOT / "2_nsc2_1_trial_nhsesterstarred_dapi_airyscan_processing" / "cell1" / "mito_features.tsv",
+    "nmat2": SPLIT_ROOT / "nmat_nhs_tom20_2_airyscanprocessing" / "cell1" / "mito_features.tsv",
 }
 
 FEATURES = [

@@ -94,7 +94,7 @@ def find_cell_export_prefix(cells_dir, sample_name):
 
 SAMPLES = [
     ("Control", "nmat_nhs_tom20_airyscanprocessing"),
-    ("Control", "2_nsc2_1_trial_nhsesterstarred_dapi_airyscan_processing"),
+    ("Control", "nmat_nhs_tom20_2_airyscanprocessing"),
     ("BMP4",    "nbmp_nhsesterstarred_cx43_488_1_airyscan_processing"),
     ("BMP4",    "nbmp_tom20_2_airyscan_processing"),
     ("BMP4",    "nbmp_tom20_3_airyscan_processing"),

@@ -1251,3 +1251,82 @@ def _write_animation(frames: list[np.ndarray], path: Path, fps: int) -> None:
         iio.imwrite(path, frames, fps=fps, codec="libx264")
     else:
         iio.imwrite(path, frames, fps=fps)
+
+
+# ── Display-only object smoothing ───────────────────────────────────────────
+# Defaults tuned on the ExM thesis/analysis figure renders
+# (figures/exm_analysis/render_nuc_mito_3d.py --smooth), in biological um (z, y, x).
+# Mito: ~one z-slice, ~2 px in x-y.
+SMOOTH_SIGMA_UM = (0.06, 0.025, 0.025)
+# The nucleus is ~100x larger than a mito, so one-slice smoothing leaves
+# visible z terraces on it; it takes a stronger sigma without changing shape.
+NUCLEUS_SMOOTH_SIGMA_UM = (0.18, 0.05, 0.05)
+# Isotropic voxel size (um) the smoothed field is resampled to before
+# thresholding: ~2.5x finer than the z-step, ~2x coarser than x-y.
+SMOOTH_GRID_UM = 0.025
+
+
+def smooth_labels(vol, sigma_px, zoom_zyx, sigma_overrides=None):
+    """Display-only smoothing, extending the AxonPath Fig 4e FIB-SEM recipe:
+    Gaussian-smooth each object's mask, resample the smoothed field onto a
+    ~isotropic grid (*zoom_zyx* per axis), then threshold at 0.5. Thresholding
+    on the native grid (Fig 4e's version) still leaves z terraces here, since
+    the surface can only step in whole ~5x-anisotropic z-slices; thresholding
+    after linear resampling lets it curve between slices instead.
+
+    An object may only take over background voxels (judged on a nearest-
+    neighbour resample of *vol*), so touching neighbours don't fuse. Each
+    object is processed within its own bbox (padded by 3 sigma) to keep this
+    fast with hundreds of mito. *sigma_overrides* maps label -> sigma_px.
+    Label ids are preserved; very thin objects can vanish entirely."""
+    from scipy.ndimage import find_objects, gaussian_filter, zoom
+
+    sigma_overrides = sigma_overrides or {}
+    zoom_zyx = np.asarray(zoom_zyx)
+    vol_rs = zoom(vol, zoom_zyx, order=0)
+    out = np.zeros_like(vol_rs)
+    for i, sl in enumerate(find_objects(vol), start=1):
+        if sl is None:
+            continue
+        sigma = sigma_overrides.get(i, sigma_px)
+        pad = [int(np.ceil(3 * s)) for s in sigma]
+        box = tuple(slice(max(s.start - p, 0), min(s.stop + p, n)) for s, p, n in zip(sl, pad, vol.shape))
+        field = gaussian_filter((vol[box] == i).astype(np.float32), sigma)
+        out_box = tuple(
+            slice(int(np.floor(b.start * f)), min(int(np.floor(b.start * f)) + max(round((b.stop - b.start) * f), 1), n))
+            for b, f, n in zip(box, zoom_zyx, out.shape)
+        )
+        out_shape = np.array([s.stop - s.start for s in out_box])
+        smooth = zoom(field, out_shape / np.array(field.shape), order=1) > 0.5
+        smooth = smooth[tuple(slice(0, n) for n in out_shape)]
+        sub_rs, sub_out = vol_rs[out_box], out[out_box]
+        sub_out[smooth & ((sub_rs == 0) | (sub_rs == i)) & (sub_out == 0)] = i
+    return out
+
+
+def smooth_mito_and_nucleus(
+    mito_labels: np.ndarray,
+    nuc_mask: np.ndarray,
+    scale_zyx: Sequence[float],
+    mito_sigma_um: Sequence[float] = SMOOTH_SIGMA_UM,
+    nucleus_sigma_um: Sequence[float] = NUCLEUS_SMOOTH_SIGMA_UM,
+    grid_um: float = SMOOTH_GRID_UM,
+) -> tuple[np.ndarray, np.ndarray, tuple[float, float, float]]:
+    """Apply smooth_labels to mito instances + nucleus together (the nucleus
+    joins as one extra label, so mito and nucleus can't grow into each
+    other). Returns (smoothed mito labels, smoothed nucleus mask, new
+    isotropic scale_zyx). Display only -- never use for measurements."""
+    nuc_id = int(mito_labels.max()) + 1
+    combined = np.where(nuc_mask, nuc_id, mito_labels).astype(np.int32)
+    sigma_px = [s / size for s, size in zip(mito_sigma_um, scale_zyx)]
+    nuc_sigma_px = [s / size for s, size in zip(nucleus_sigma_um, scale_zyx)]
+    zoom_zyx = [size / grid_um for size in scale_zyx]
+    smoothed = smooth_labels(combined, sigma_px, zoom_zyx, sigma_overrides={nuc_id: nuc_sigma_px})
+    n_before = len(np.unique(mito_labels)) - 1
+    n_after = len(np.unique(smoothed[(smoothed > 0) & (smoothed != nuc_id)]))
+    print(f"  smoothing sigma_px (z,y,x) = {tuple(round(s, 2) for s in sigma_px)}, "
+          f"resampled to {grid_um} um isotropic {smoothed.shape}; "
+          f"mito objects {n_before} -> {n_after} (lost {n_before - n_after})")
+    nuc_out = smoothed == nuc_id
+    mito_out = np.where(nuc_out, 0, smoothed)
+    return mito_out, nuc_out, (grid_um,) * 3

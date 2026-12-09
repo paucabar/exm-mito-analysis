@@ -18,20 +18,20 @@ standardizes across cells with different graph sizes/category proportions,
 then compared across conditions via the project's standard exact cell-level
 permutation test (same as every other stats script this session).
 
-Tests TWO morphotypes -- re-verified 2026-08-10 against the freshly-refit
-K=6 clustering on the corrected 9-cell dataset (2_nsc2_1_trial replacing the
-mistakenly-included nmat2, see project_analysis_dataset memory); morphotype
-IDs are NOT stable across reruns, re-check the portrait table every time:
-- morphotype 4 (networked/branched, lowest solidity: skeleton_length_um=3.85,
-  n_branches=6.2, solidity=0.47) -- the primary question, since this cluster
+Tests TWO morphotypes -- re-verified 2026-08-17 against the freshly-refit
+K=5 clustering on the dataset with hand-curated `nmat2` replacing
+`2_nsc2_1_trial` as Control's 3rd cell (see project_analysis_dataset
+memory); morphotype IDs are NOT stable across reruns, re-check the portrait
+table every time:
+- morphotype 3 (networked/branched, lowest solidity: skeleton_length_um=4.01,
+  n_branches=6.25, solidity=0.45) -- the primary question, since this cluster
   differs sharply in PROPORTION by condition (project_spatial_morphology_analysis).
-  Well-powered in every cell this run (8-46 objects/cell), unlike the sparse
-  BD counts seen on an earlier dataset revision. MIN_CATEGORY_COUNT=2 (the
-  mathematical floor for ANY same-category join to exist) still excludes any
-  cell that falls below it rather than computing a meaningless statistic.
-- morphotype 2 (simple/baseline, largest cluster: 657/1601 objects) --
-  well-populated in every cell (14-191 objects), included as a properly-
-  powered complementary check.
+  210/1392 objects. MIN_CATEGORY_COUNT=2 (the mathematical floor for ANY
+  same-category join to exist) still excludes any cell that falls below it
+  rather than computing a meaningless statistic.
+- morphotype 1 (simple/baseline, largest cluster: 554/1392 objects) --
+  well-populated in every cell, included as a properly-powered complementary
+  check.
 """
 import itertools
 from pathlib import Path
@@ -51,7 +51,7 @@ MORPHOTYPES_PATH = COMPARISON_DIR / "morphotypes.tsv"
 
 CONDITIONS = ["Control", "BD", "BMP4"]
 COND_COLOR = {"Control": "#2a78d6", "BMP4": "#eb6834", "BD": "#1baf7a"}
-MORPHOTYPES_TO_TEST = [4, 2]
+MORPHOTYPES_TO_TEST = [3, 1]
 MIN_CATEGORY_COUNT = 2  # mathematical floor: need >=2 same-category nodes for any BB join to exist
 LOW_POWER_THRESHOLD = 5  # cells included but flagged as low-power below this count
 

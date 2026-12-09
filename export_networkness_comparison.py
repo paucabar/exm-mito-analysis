@@ -48,7 +48,7 @@ BINS = ["Unramified\n(1)", "Low\n(2-5)", "Mid\n(6-15)", "High\n(16+)"]
 FILE_MAP = {
     "nmat_nhs_tom20_airyscanprocessing/cell1/mito_features.tsv": ("Control", "nmat cell1"),
     "nmat_nhs_tom20_airyscanprocessing/cell2/mito_features.tsv": ("Control", "nmat cell2"),
-    "2_nsc2_1_trial_nhsesterstarred_dapi_airyscan_processing/cell1/mito_features.tsv": ("Control", "2_nsc2_1_trial"),
+    "nmat_nhs_tom20_2_airyscanprocessing/cell1/mito_features.tsv": ("Control", "nmat2"),
     "bn_nhsesterstarred_tom20488_1_airyscan_processing/cell1/mito_features.tsv": ("BD", "bn_1"),
     "bn_nhsesterstarred_tom20488_2_airyscan_processing/cell1/mito_features.tsv": ("BD", "bn_2"),
     "bn_nhsesterstarred_tom20488_3_airyscan_processing/cell1/mito_features.tsv": ("BD", "bn_3"),

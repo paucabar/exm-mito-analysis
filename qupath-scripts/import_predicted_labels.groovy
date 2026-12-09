@@ -25,6 +25,7 @@ def predictionPrefixes = [
     "BN_NHSesterStarred_Tom20488_1_Airyscan Processing": "bn1",
     "BN_NHSesterStarred_Tom20488_3_Airyscan Processing": "bn3",
     "NBMP_TOM20_3_Airyscan Processing":                  "nbmp3",
+    "Nmat_NHS_TOM20_2_airyscanprocessing":                "nmat2v2",
 ]
 // NBMP_TOM20_2 removed 2026-07-31 -- reannotated, now real GT (already
 // protected by the "skip if Mitochondria/Nucleus annotations exist" check

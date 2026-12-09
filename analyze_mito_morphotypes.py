@@ -56,10 +56,10 @@ def load_pooled():
         df = pd.read_csv(path, sep="\t")
         # condition lookup: FEATURES_PATHS keys are cell labels, need condition too --
         # reconstruct from the same convention used everywhere else this session.
-        # NOTE: prefix-based, not a dict lookup -- "2_nsc2_1_trial" doesn't start
-        # with "nmat" or "bn", so it needs an explicit check, not just the
-        # startswith("bn") fallback-to-BMP4 logic below.
-        if cell.startswith("nmat") or cell == "2_nsc2_1_trial":
+        # NOTE: prefix-based, not a dict lookup -- every current cell label
+        # ("nmat_cell1"/"nmat_cell2"/"nmat2", "bn_*", "nbmp_*") happens to
+        # start with a condition-identifying prefix.
+        if cell.startswith("nmat"):
             cond = "Control"
         elif cell.startswith("bn"):
             cond = "BD"

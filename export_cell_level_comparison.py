@@ -30,7 +30,7 @@ COMPARISON_DIR = DATA_ROOT / "comparison" / "morphology"
 FILE_MAP = {
     "nmat_nhs_tom20_airyscanprocessing/cell1": ("Control", "nmat_cell1"),
     "nmat_nhs_tom20_airyscanprocessing/cell2": ("Control", "nmat_cell2"),
-    "2_nsc2_1_trial_nhsesterstarred_dapi_airyscan_processing/cell1": ("Control", "2_nsc2_1_trial"),
+    "nmat_nhs_tom20_2_airyscanprocessing/cell1": ("Control", "nmat2"),
     "bn_nhsesterstarred_tom20488_1_airyscan_processing/cell1": ("BD", "bn_1"),
     "bn_nhsesterstarred_tom20488_2_airyscan_processing/cell1": ("BD", "bn_2"),
     "bn_nhsesterstarred_tom20488_3_airyscan_processing/cell1": ("BD", "bn_3"),
@@ -39,7 +39,8 @@ FILE_MAP = {
     "nbmp_tom20_3_airyscan_processing/cell1": ("BMP4", "nbmp_tom20_3"),
 }
 METRICS = ["total_mito_volume_um3", "n_objects", "total_skeleton_length_um",
-           "mean_dist_to_nucleus_um", "mean_dist_to_membrane_um"]
+           "mean_dist_to_nucleus_um", "mean_dist_to_membrane_um",
+           "mito_volume_fraction_cytoplasm"]
 
 
 def load_cell_row(cell_dir: Path, condition: str, cell_label: str) -> dict:
@@ -52,11 +53,23 @@ def load_cell_row(cell_dir: Path, condition: str, cell_label: str) -> dict:
         summary = pd.read_csv(summary_path, sep="\t").iloc[0]
         total_volume = float(summary["total_mito_volume_um3"])
         n_objects = int(summary["n_objects"])
+        # mito_volume_fraction_cytoplasm: total_mito_volume_um3 normalized by
+        # (cell_volume_um3 - nucleus_volume_um3), added by
+        # compute_cell_nucleus_volumes.py -- total_mito_volume_um3 alone is
+        # confounded by overall cell size; cytoplasmic (not raw cell) volume
+        # is the actual space available to mitochondria, since they can't
+        # occupy the nucleus. NaN for any cell run before that script added
+        # the column.
+        mito_fraction_cytoplasm = (
+            float(summary["mito_volume_fraction_cytoplasm"])
+            if "mito_volume_fraction_cytoplasm" in summary.index else np.nan
+        )
     else:
         # fallback if cell_summary.tsv is ever missing -- derive directly
         # from mito_features.tsv instead.
         total_volume = float(features["volume_um3"].sum())
         n_objects = len(features)
+        mito_fraction_cytoplasm = np.nan
     return {
         "condition": condition,
         "cell": cell_label,
@@ -66,6 +79,7 @@ def load_cell_row(cell_dir: Path, condition: str, cell_label: str) -> dict:
         "mean_dist_to_nucleus_um": float(features["dist_to_nucleus_um"].mean()),
         "mean_dist_to_membrane_um": float(features["dist_to_membrane_um"].mean())
             if "dist_to_membrane_um" in features.columns else np.nan,
+        "mito_volume_fraction_cytoplasm": mito_fraction_cytoplasm,
     }
 
 
@@ -94,13 +108,16 @@ def exact_permutation_test(cell_values, true_labels, group_a, group_b):
 
 
 PLOT_METRICS = {
-    # metric_col -> ylabel. Only the 3 metrics with at least one AT-FLOOR
-    # (p=0.10, complete separation) pairwise result -- user asked for plots
-    # of "features with signal", not all 4 tested.
+    # metric_col -> ylabel. Originally only the 3 metrics with at least one
+    # AT-FLOOR (p=0.10, complete separation) pairwise result -- user asked
+    # for plots of "features with signal", not all tested. mito_volume_
+    # fraction_cytoplasm added unconditionally (2026-08-19) since it's a new
+    # measurement the user explicitly asked to see plotted, signal or not.
     "total_mito_volume_um3": "Total mito volume per cell (um3)",
     "n_objects": "Mito count per cell",
     "mean_dist_to_nucleus_um": "Mean distance to nucleus per cell (um)",
     "total_skeleton_length_um": "Total skeleton length per cell (um)",
+    "mito_volume_fraction_cytoplasm": "Mito volume fraction of cytoplasm (cell − nucleus)",
 }
 
 
@@ -160,8 +177,9 @@ def plot_metric(df, metric_col, ylabel, pvals, fname):
         fontsize=7.5, color="#555555", ha="left", va="top", wrap=True,
     )
     fig.savefig(COMPARISON_DIR / fname, dpi=150, bbox_inches="tight")
+    fig.savefig(COMPARISON_DIR / Path(fname).with_suffix(".pdf"), bbox_inches="tight")
     plt.close(fig)
-    print(f"Saved -> {COMPARISON_DIR / fname}")
+    print(f"Saved -> {COMPARISON_DIR / fname} (+ .pdf)")
 
 
 def _main():

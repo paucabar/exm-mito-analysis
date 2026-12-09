@@ -20,6 +20,13 @@ rotation, stopping there. The original "Branch count" (feature-colored)
 rotation loop is still fully implemented below, just skipped by default --
 set MITO_STORY2_FEATURE_LOOPS=1 to include it again.
 
+MITO_STORY2_SMOOTH=1 writes story_2_smooth.gif instead (story_2.gif is left
+untouched): the 3D label layers use display-only object smoothing
+(utils.smooth_mito_and_nucleus -- same recipe as the ExM analysis figure's
+--smooth renders, itself extended from the AxonPath Fig 4e FIB-SEM render),
+resampled to a ~isotropic grid. The left 2D panel and the ExM image MIP
+stay on the native, unsmoothed data.
+
 Run: python render_story2_split.py   (mito-render conda env)
 """
 from __future__ import annotations
@@ -55,6 +62,7 @@ from utils import (
     label_instances,
     load_semantic_sample,
     read_imagej_scale,
+    smooth_mito_and_nucleus,
     stack_zslice_export,
     transparent_colormap,
 )
@@ -65,6 +73,8 @@ SPLIT_DIR = DATA_DIR / "outputs_final"
 # See module docstring -- default OFF, keeps the "Branch count" rotation loop
 # available without running it on every batch.
 STORY2_FEATURE_LOOPS = os.environ.get("MITO_STORY2_FEATURE_LOOPS", "0") == "1"
+STORY2_SMOOTH = os.environ.get("MITO_STORY2_SMOOTH", "0") == "1"
+STORY2_GIF_NAME = "story_2_smooth.gif" if STORY2_SMOOTH else "story_2.gif"
 
 ORGANELLES = {
     "mitochondria": (1, "orange"),
@@ -77,6 +87,10 @@ ROT_FRAMES             = 72
 STORY_AZIMUTH          = 45.0
 STORY_ELEVATION_START  = -25.0
 MAX_MEMORY_GB          = 20.0
+# 3D canvas size (h, w) in px. Matches the original story_2.gif batch; without
+# it the canvas follows napari's default window size, which depends on the
+# display session (a larger one gave ~3x bigger gifs).
+CANVAS_HW              = (632, 575)
 
 
 def _sem_to_rgba(sem_slice, alpha_u8):
@@ -114,6 +128,23 @@ def _set_visible(viewer, names):
         layer.visible = layer.name in names
 
 
+def _fix_canvas_size(viewer, target_hw=CANVAS_HW, max_tries=4):
+    """Resize the window until a screenshot's canvas is *target_hw*. Window
+    chrome (menus, dock widgets) eats an unknown margin, so correct by the
+    measured difference rather than guessing it."""
+    from qtpy.QtWidgets import QApplication
+    for _ in range(max_tries):
+        h, w = viewer.screenshot(canvas_only=True).shape[:2]
+        dh, dw = target_hw[0] - h, target_hw[1] - w
+        if dh == 0 and dw == 0:
+            return
+        win = viewer.window._qt_window
+        viewer.window.resize(win.width() + dw, win.height() + dh)
+        QApplication.processEvents()
+    h, w = viewer.screenshot(canvas_only=True).shape[:2]
+    print(f"  WARNING: canvas is {h}x{w}, wanted {target_hw[0]}x{target_hw[1]}")
+
+
 def _capture_static(viewer, layer_names, angle_deg):
     _set_visible(viewer, layer_names)
     viewer.camera.angles = (0.0, float(angle_deg), STORY_AZIMUTH)
@@ -127,14 +158,27 @@ def build_story2(image, split_labels, nucleus, features, scale_zyx, output_dir, 
     the caller)."""
     mito_value, _ = ORGANELLES["mitochondria"]
     nuc_value, _  = ORGANELLES["nucleus"]
+    # Native-grid semantic volume: always used for the left 2D slice panel.
     vol_semantic = build_semantic_volume([
         (split_labels > 0, mito_value),
         (nucleus,          nuc_value),
     ])
 
+    # 3D-view volumes: the native ones, or their smoothed ~isotropic
+    # resample (label ids preserved, so instance colours match story_2.gif).
+    if STORY2_SMOOTH:
+        labels_3d, nucleus_3d, scale_3d = smooth_mito_and_nucleus(split_labels, nucleus, scale_zyx)
+        vol_semantic_3d = build_semantic_volume([
+            (labels_3d > 0, mito_value),
+            (nucleus_3d,    nuc_value),
+        ])
+        del nucleus_3d
+    else:
+        labels_3d, vol_semantic_3d, scale_3d = split_labels, vol_semantic, scale_zyx
+
     if STORY2_FEATURE_LOOPS:
         feat_idx = features.set_index("label")
-        vol_n_branches = build_feature_volume(split_labels, feat_idx["n_branches"].fillna(0))
+        vol_n_branches = build_feature_volume(labels_3d, feat_idx["n_branches"].fillna(0))
 
     viewer = napari.Viewer(title=f"Mito ExM (split) - {viewer_title}")
     viewer.dims.ndisplay = 3
@@ -143,25 +187,30 @@ def build_story2(image, split_labels, nucleus, features, scale_zyx, output_dir, 
         image, name="ExM image", scale=scale_zyx,
         colormap="gray_r", rendering="mip", opacity=0.5,
     )
-    viewer.add_labels(split_labels, name="Mitochondria labels", scale=scale_zyx, opacity=0.8)
+    viewer.add_labels(labels_3d, name="Mitochondria labels", scale=scale_3d, opacity=0.8)
 
     semantic_colormap = DirectLabelColormap(color_dict={
         0: np.array([0., 0., 0., 0.]),
         **{v: color for _, (v, color) in ORGANELLES.items()},
     })
     viewer.add_labels(
-        vol_semantic, name="Organelles", scale=scale_zyx,
+        vol_semantic_3d, name="Organelles", scale=scale_3d,
         colormap=semantic_colormap, opacity=0.8,
     )
+    if STORY2_SMOOTH:
+        for name in ("Mitochondria labels", "Organelles"):
+            viewer.layers[name].iso_gradient_mode = "smooth"
     if STORY2_FEATURE_LOOPS:
         viewer.add_image(
-            vol_n_branches, name="Branch count", scale=scale_zyx,
+            vol_n_branches, name="Branch count", scale=scale_3d,
             colormap=transparent_colormap("cool"),
             contrast_limits=(0.0, float(vol_n_branches.max()) or 1.0),
             gamma=0.5, rendering="mip", opacity=0.9,
         )
 
     try:
+        _fix_canvas_size(viewer)
+        viewer.reset_view()
         viewer.camera.angles = (0.0, STORY_ELEVATION_START, STORY_AZIMUTH)
         _set_visible(viewer, {"ExM image", "Organelles"})
 
@@ -179,19 +228,25 @@ def build_story2(image, split_labels, nucleus, features, scale_zyx, output_dir, 
         _set_visible(viewer, {"ExM image", "Organelles"})
 
         buf_img = np.zeros_like(image)
-        buf_sem = np.zeros_like(vol_semantic)
+        buf_sem = np.zeros_like(vol_semantic_3d)
         n_z = image.shape[0]
+        n_z_3d = vol_semantic_3d.shape[0]
+        z3_done = 0
         for z in range(n_z):
             check_memory_safety(MAX_MEMORY_GB)
             buf_img[z] = image[z]
-            buf_sem[z] = vol_semantic[z]
+            # Reveal the 3D grid up to the same physical depth as native
+            # slice z (1:1 when not smoothing).
+            z3_end = n_z_3d if z == n_z - 1 else min(int(round((z + 1) * n_z_3d / n_z)), n_z_3d)
+            buf_sem[z3_done:z3_end] = vol_semantic_3d[z3_done:z3_end]
+            z3_done = max(z3_done, z3_end)
             viewer.layers["ExM image"].data  = buf_img
             viewer.layers["Organelles"].data = buf_sem
             right = viewer.screenshot(canvas_only=True)
             left  = _make_slice_panel(image[z], vol_semantic[z], _panel_h, _panel_w)
             frames2.append(_composite(left, right))
         viewer.layers["ExM image"].data  = image
-        viewer.layers["Organelles"].data = vol_semantic
+        viewer.layers["Organelles"].data = vol_semantic_3d
 
         _set_visible(viewer, {"ExM image", "Organelles"})
         viewer.camera.angles = (0.0, STORY_ELEVATION_START, STORY_AZIMUTH)
@@ -222,8 +277,8 @@ def build_story2(image, split_labels, nucleus, features, scale_zyx, output_dir, 
                 right = viewer.screenshot(canvas_only=True)
                 frames2.append(_composite(static_branches, right))
 
-        _write_animation(frames2, output_dir / "story_2.gif", fps=STORY_FPS)
-        print(f"  story_2.gif -> {output_dir / 'story_2.gif'}  ({len(frames2)} frames)")
+        _write_animation(frames2, output_dir / STORY2_GIF_NAME, fps=STORY_FPS)
+        print(f"  {STORY2_GIF_NAME} -> {output_dir / STORY2_GIF_NAME}  ({len(frames2)} frames)")
     finally:
         viewer.close()
 

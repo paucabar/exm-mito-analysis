@@ -32,6 +32,7 @@ doesn't stop the batch; flush=True throughout for real-time log visibility
 from __future__ import annotations
 
 import functools
+import os
 import time
 import traceback
 from itertools import combinations
@@ -51,7 +52,39 @@ from analyze_mito_spacing import edge_is_blocked, N_SEGMENT_SAMPLES  # reuse the
 
 DATA_DIR = Path(__file__).parent
 SPLIT_DIR = DATA_DIR / "outputs_final"
-OUT_DIR = SPLIT_DIR / "comparison" / "spatial"
+
+# MITO_DELAUNAY_MAX_EDGE_UM: drop any surviving edge longer than this (um) --
+# exploratory pruning of long-range connections that survive the existing
+# hull/nucleus/membrane filters just because nothing physically blocks the
+# straight line, even across a genuinely sparse/hollow region. Unset (empty
+# string) = no cap, the original unrestricted behavior.
+_max_edge_env = os.environ.get("MITO_DELAUNAY_MAX_EDGE_UM", "").strip()
+MAX_EDGE_UM = float(_max_edge_env) if _max_edge_env else None
+
+# MITO_DELAUNAY_NODE_FILTER: "all" (default) or "big_solid" -- restricts
+# which mitochondria become graph nodes at all (a different triangulation,
+# not just edge pruning). "big_solid" = volume_um3 above the POOLED
+# (all-9-cells, condition-blind) 67th percentile AND solidity > 0.7 -- a
+# fixed, exploratory, not-calibrated threshold, deliberately not per-cell-
+# relative (a per-cell cutoff would normalize away exactly the kind of
+# between-condition difference this is meant to detect).
+NODE_FILTER = os.environ.get("MITO_DELAUNAY_NODE_FILTER", "all").strip()
+if NODE_FILTER not in ("all", "big_solid"):
+    raise ValueError(f"MITO_DELAUNAY_NODE_FILTER must be 'all' or 'big_solid', got {NODE_FILTER!r}")
+SOLID_THRESHOLD = 0.7
+if NODE_FILTER == "big_solid":
+    _descriptors = pd.read_csv(SPLIT_DIR / "comparison" / "morphology" / "all_cells_shape_descriptors.csv")
+    BIG_VOLUME_THRESHOLD_UM3 = float(np.percentile(_descriptors["volume_um3"], 67))
+else:
+    BIG_VOLUME_THRESHOLD_UM3 = None
+
+# MITO_DELAUNAY_OUTPUT_SUFFIX: appended to the "spatial" output dirname, so a
+# sweep run's outputs land in their own folder instead of overwriting the
+# canonical comparison/spatial/ outputs every other Delaunay-based script
+# (analyze_delaunay_features.py, analyze_mito_spatial_enrichment.py,
+# render_story3_clip.py) reads from by default.
+_out_suffix = os.environ.get("MITO_DELAUNAY_OUTPUT_SUFFIX", "").strip()
+OUT_DIR = SPLIT_DIR / "comparison" / (f"spatial{_out_suffix}" if _out_suffix else "spatial")
 
 # Same (sample, cell_value) -> (condition, cell_label) mapping used throughout
 # this session's stats scripts (export_permutation_stats.py etc.) -- kept
@@ -59,7 +92,7 @@ OUT_DIR = SPLIT_DIR / "comparison" / "spatial"
 FILE_MAP = {
     ("nmat_nhs_tom20_airyscanprocessing", 1): ("Control", "nmat_cell1"),
     ("nmat_nhs_tom20_airyscanprocessing", 2): ("Control", "nmat_cell2"),
-    ("2_nsc2_1_trial_nhsesterstarred_dapi_airyscan_processing", 1): ("Control", "2_nsc2_1_trial"),
+    ("nmat_nhs_tom20_2_airyscanprocessing", 1): ("Control", "nmat2"),
     ("bn_nhsesterstarred_tom20488_1_airyscan_processing", 1): ("BD", "bn_1"),
     ("bn_nhsesterstarred_tom20488_2_airyscan_processing", 1): ("BD", "bn_2"),
     ("bn_nhsesterstarred_tom20488_3_airyscan_processing", 1): ("BD", "bn_3"),
@@ -106,18 +139,22 @@ def compute_delaunay_summary(centroids_vox, centroids_um, nuc_crop, cell_region_
 
     surviving = []
     n_blocked = 0
+    n_maxdist_removed = 0
     degree = np.zeros(len(centroids_um), dtype=int)
     for i, j in interior_edges:
         if edge_is_blocked(centroids_vox[i], centroids_vox[j], nuc_crop, cell_region_crop):
             n_blocked += 1
             continue
         length_um = float(np.linalg.norm(centroids_um[i] - centroids_um[j]))
+        if MAX_EDGE_UM is not None and length_um > MAX_EDGE_UM:
+            n_maxdist_removed += 1
+            continue
         surviving.append((i, j, length_um))
         degree[i] += 1
         degree[j] += 1
 
     print(f"  {log_prefix}: {n_blocked} interior edges blocked (nucleus/membrane-crossing), "
-          f"{len(surviving)} edges survive")
+          f"{n_maxdist_removed} removed by MAX_EDGE_UM={MAX_EDGE_UM}, {len(surviving)} edges survive")
 
     lengths = np.array([e[2] for e in surviving])
     n_isolated = int((degree == 0).sum())
@@ -126,8 +163,10 @@ def compute_delaunay_summary(centroids_vox, centroids_um, nuc_crop, cell_region_
         "n_delaunay_edges": len(all_edges),
         "n_hull_edges_removed": len(hull_edges),
         "n_blocked_removed": n_blocked,
+        "n_maxdist_removed": n_maxdist_removed,
         "n_surviving_edges": len(surviving),
         "n_isolated_objects": n_isolated,
+        "isolated_fraction": float(n_isolated / len(centroids_um)) if len(centroids_um) else np.nan,
         "mean_edge_um": float(lengths.mean()) if len(lengths) else np.nan,
         "median_edge_um": float(np.median(lengths)) if len(lengths) else np.nan,
         "cv_edge": float(lengths.std() / lengths.mean()) if len(lengths) > 1 and lengths.mean() > 0 else np.nan,
@@ -178,12 +217,25 @@ def process_cell(sample_name, cell_value, condition, cell_label):
     # inconsistency (found 2026-07-31 while checking the reannotated
     # nbmp_tom20_2: 287 raw labels vs 83 in its features TSV), not specific to
     # any one cell -- confirmed present for nbmp_cx43_1 (144 vs 124) too.
-    features_tsv_path = SPLIT_DIR / sample_name / f"cell{cell_value}" / "mito_features.tsv"
-    keep_labels = set(pd.read_csv(features_tsv_path, sep="\t")["label"].astype(int))
+    features_df = pd.read_csv(features_tsv_path := (SPLIT_DIR / sample_name / f"cell{cell_value}" / "mito_features.tsv"), sep="\t")
+    keep_labels = set(features_df["label"].astype(int))
     keep_mask = np.array([int(l) in keep_labels for l in lbls])
     lbls, centroids_vox, centroids_um = lbls[keep_mask], centroids_vox[keep_mask], centroids_um[keep_mask]
     print(f"  {log_prefix}: {n_before_filter} raw labels -> {len(lbls)} after matching mito_features.tsv's "
           f"volume filter, scale_zyx={scale_zyx}")
+
+    if NODE_FILTER == "big_solid":
+        big_solid_labels = set(
+            features_df.loc[
+                (features_df["volume_um3"] >= BIG_VOLUME_THRESHOLD_UM3) & (features_df["solidity"] > SOLID_THRESHOLD),
+                "label",
+            ].astype(int)
+        )
+        node_mask = np.array([int(l) in big_solid_labels for l in lbls])
+        n_before_node_filter = len(lbls)
+        lbls, centroids_vox, centroids_um = lbls[node_mask], centroids_vox[node_mask], centroids_um[node_mask]
+        print(f"  {log_prefix}: {n_before_node_filter} -> {len(lbls)} after big_solid node filter "
+              f"(volume_um3>={BIG_VOLUME_THRESHOLD_UM3:.3f}, solidity>{SOLID_THRESHOLD})")
 
     summary, surviving = compute_delaunay_summary(centroids_vox, centroids_um, nuc_crop, cell_region_crop, log_prefix)
     summary.update({"condition": condition, "cell": cell_label, "sample": sample_name, "cell_value": cell_value,
