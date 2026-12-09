@@ -1,0 +1,7 @@
+metric	family	link	comparison	n_objects	n_cells	data_handling	effect_mean	hdi_3%	hdi_97%	ratio_type	ratio_mean	ratio_hdi_3%	ratio_hdi_97%	p_effect_lt0	p_effect_gt0	hdi_excludes_0	r_hat	ess_bulk	divergences
+skeleton_length_um	Gamma	log	BMP4 vs Control	854	6	dropped 6 non-positive	-0.249	-0.446	-0.065	ratio	0.7832396022376328	0.6401837720616471	0.9370674633774034	0.984375	0.015625	True	1.0	2178.0	6
+elongation_index	Gamma	log	BMP4 vs Control	860	6	dropped 0 non-positive	-0.181	-0.289	-0.085	ratio	0.8354029894093817	0.7490122054026693	0.9185122844014574	0.988875	0.011125	True	1.0	1133.0	21
+volume_um3	Gamma	log	BMP4 vs Control	860	6	dropped 0 non-positive	-0.176	-0.432	0.075	ratio	0.8471233285742881	0.6492093766851474	1.0778841508846315	0.923875	0.076125	False	1.0	2069.0	8
+sphericity	Beta	logit	BMP4 vs Control	860	6	clipped 6 >1	0.473	0.063	0.865	odds_ratio	1.6393892634253384	1.0650268392313054	2.375006085977112	0.02025	0.97975	True	1.0	1864.0	0
+solidity	Beta	logit	BMP4 vs Control	860	6	clipped 0 >1	0.601	-0.827	1.038	odds_ratio	1.9625872380563145	0.437359398365983	2.823564234986481	0.0745	0.9255	False	1.1	27.0	244
+n_branches	NegativeBinomial	log	BMP4 vs Control	860	6	none	-0.506	-0.883	-0.064	ratio	0.616624818546476	0.41354042760451515	0.9380049995307295	0.984	0.016	True	1.0	2530.0	1

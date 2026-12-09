@@ -1,0 +1,2 @@
+n_objects	total_mito_volume_um3	mean_volume_per_object_um3	fragmentation_index	total_branches	branch_density_per_um3	mean_euler_number	top1_volume_fraction	cell_volume_um3	nucleus_volume_um3	cytoplasm_volume_um3	mito_volume_fraction_cytoplasm
+99	17.165204004749643	0.1733858990378751	5.767481701505354	160	9.321182547887442	0.9292929292929292	0.1928948501442248	386.4138469591886	70.60533315363632	315.8085138055523	0.05435320219175123
