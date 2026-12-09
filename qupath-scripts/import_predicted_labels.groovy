@@ -31,7 +31,8 @@ def predictionPrefixes = [
 // protected by the "skip if Mitochondria/Nucleus annotations exist" check
 // below regardless, but no reason to keep it listed as a prediction target).
 
-def predDir = "D:/gitrepos/mito-exm-render/data_tom20/predictions"
+// Set to the folder holding the exmseg prediction TIFFs.
+def predDir = "/path/to/mito-exm-render/data_tom20/predictions"
 // fileSuffix -> [className, lowThreshold, highThreshold]. Mito predictions
 // are border-aware (0=bg, 1=interior, 2=border) -- interior-only (1) on
 // purpose: including the border (2) would re-fuse touching objects the
