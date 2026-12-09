@@ -49,11 +49,10 @@ def _verify(cfg, reference: Path, log) -> bool:
         ok_all &= ok
     ref_stats = reference / "stats"
     if ref_stats.is_dir():
-        from .compare import tables_equal
-        import pandas as pd
+        from .compare import read_tsv, tables_equal
         for f in sorted(ref_stats.glob("*.tsv")):
             out = stats_dir(cfg) / f.name
-            ok, msg = (tables_equal(pd.read_csv(out, sep="\t"), pd.read_csv(f, sep="\t")) if out.exists()
+            ok, msg = (tables_equal(read_tsv(out), read_tsv(f)) if out.exists()
                        else (False, "missing in output"))
             log(f"  {'OK  ' if ok else 'FAIL'} stats/{f.name}: {msg}")
             ok_all &= ok

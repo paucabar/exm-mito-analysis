@@ -1,8 +1,9 @@
 """Compare pipeline outputs with a reference output tree (used by ``--steps verify`` and tests).
 
 Tables are compared exactly (same columns, same row order, values equal; NaN == NaN).
-Bayesian summaries are compared with an absolute tolerance on the posterior summaries,
-because MCMC output can differ in the last digits across platforms/library builds.
+Bayesian summaries are compared with an absolute tolerance on the posterior summaries:
+with the same platform and library versions the draws are bit-identical (verified for the
+paper run), but MCMC output may differ in the last digits across platforms/library builds.
 """
 from __future__ import annotations
 
@@ -13,6 +14,11 @@ import pandas as pd
 
 CELL_TABLES = ["mito_features.tsv", "cell_summary.tsv", "split_events.tsv"]
 BAYES_TOL = {"effect_mean": 0.02, "hdi_3%": 0.03, "hdi_97%": 0.03}
+
+
+def read_tsv(path) -> pd.DataFrame:
+    """Read a TSV with exact float parsing (pandas' default parser can be 1 ulp off)."""
+    return pd.read_csv(path, sep="\t", float_precision="round_trip")
 
 
 def tables_equal(a: pd.DataFrame, b: pd.DataFrame) -> tuple[bool, str]:
@@ -47,7 +53,7 @@ def compare_cell_tables(out_root: Path, ref_root: Path, rel_dirs: list[str]) -> 
             if a.stat().st_size == 0 and b.stat().st_size <= 1:
                 results.append((f"{rel}/{name}", True, "both empty"))
                 continue
-            ok, msg = tables_equal(pd.read_csv(a, sep="\t"), pd.read_csv(b, sep="\t"))
+            ok, msg = tables_equal(read_tsv(a), read_tsv(b))
             if ok and a.read_bytes() == b.read_bytes():
                 msg += " (byte-identical)"
             results.append((f"{rel}/{name}", ok, msg))
@@ -55,7 +61,7 @@ def compare_cell_tables(out_root: Path, ref_root: Path, rel_dirs: list[str]) -> 
 
 
 def compare_bayes(summary: Path, reference: Path, tol: dict = BAYES_TOL) -> list[tuple[str, bool, str]]:
-    a, b = pd.read_csv(summary, sep="\t"), pd.read_csv(reference, sep="\t")
+    a, b = read_tsv(summary), read_tsv(reference)
     results = []
     for metric in b["metric"]:
         ra, rb = a[a["metric"] == metric], b[b["metric"] == metric]

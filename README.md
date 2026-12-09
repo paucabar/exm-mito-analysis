@@ -49,6 +49,12 @@ numerical reproduction is only expected with the exported versions.
 No installation of the package itself is needed: `run_pipeline.py` works from any working
 directory.
 
+Run the statistics from an *activated* `mito-stats` environment (`conda activate mito-stats`).
+The environment ships a C++ compiler that PyTensor (PyMC's backend) uses only when it is on
+`PATH`; calling the environment's `python.exe` directly without activation makes PyTensor fall
+back to its slow pure-Python mode ("g++ not available" warning). The log of the paper's
+Bayesian run contains no such warning, i.e. it ran with the compiler available.
+
 ## Data layout
 
 ```
