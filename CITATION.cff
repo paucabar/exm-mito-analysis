@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: >-
+  If you use this software, please cite it using the metadata below and the
+  associated article (to be added once published).
+title: "mito-exm-render: mitochondrial morphometry in 3D expansion-microscopy volumes"
+type: software
+authors:
+  - family-names: Carrillo-Barberà
+    given-names: Pau
+repository-code: "https://github.com/paucabar/mito-exm-render"
+license: Apache-2.0
+version: 1.0.0
+keywords:
+  - expansion microscopy
+  - mitochondria
+  - morphometry
+  - bioimage analysis
+  - neural stem cells
+# TODO before release: add ORCID, the Zenodo DOI of the release and a
+# preferred-citation block for the article.

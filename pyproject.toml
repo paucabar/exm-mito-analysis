@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mitoexm"
+version = "1.0.0"
+description = "Per-mitochondrion and per-cell morphometry of 3D expansion-microscopy volumes"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Pau Carrillo-Barberà" }]
+requires-python = ">=3.11"   # tomllib
+# Versions used for the paper are pinned in environment-render.yml / environment-stats.yml.
+dependencies = [
+    "numpy",
+    "pandas",
+]
+
+[project.optional-dependencies]
+# split / volumes / check / build / fullframe steps
+image = ["scipy", "scikit-image", "tifffile", "skan", "psutil"]
+# bayes / sensitivity steps
+bayes = ["pymc", "arviz"]
+
+[project.scripts]
+mitoexm = "mitoexm.cli:main"
+
+[tool.setuptools]
+packages = ["mitoexm", "mitoexm.stats"]

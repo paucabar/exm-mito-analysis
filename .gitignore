@@ -1,0 +1,34 @@
+# --- Data and outputs (never commit) ---------------------------------------
+*.tif
+*.tiff
+*.czi
+*.nc
+data/
+data_tom20/
+outputs/
+outputs_*/
+!reference/
+fullframe_labels/
+
+# Machine-specific paths
+config/paths.local.toml
+config/*.local.toml
+
+# --- Local work not part of the public release ------------------------------
+figures/
+thesis_chapter/
+docs/
+images.tif
+labels.tif
+labels_nucleus.tif
+probe_data.py
+check_syntax.py
+smoke_test.py
+
+# --- Python / tooling -------------------------------------------------------
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+*.egg-info/
+.pytest_cache/
+.claude/
