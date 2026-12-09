@@ -1,0 +1,127 @@
+# Run configuration for the mCAT paper ExM analysis: Control vs BMP4, 6 cells, 860 mitochondria.
+#
+# Cell list: mito-exm-render project notes (dataset finalised 2026-08-17) and the FILE_MAP of
+# export_bayesian_stats_paper.py (snapshot commit ac04eef). Object counts: run.log of the paper
+# Bayesian run (860 objects) and the per-cell mito_features.tsv files.
+#
+# Machine-specific paths are NOT set here: copy config/paths.example.toml to
+# config/paths.local.toml (git-ignored) and edit it, or pass --paths.
+
+name = "paper_ctrl_bmp4"
+conditions = ["Control", "BMP4"]   # first = reference level of the Bayesian models
+
+[parameters]
+# All values below are the paper's (= mitoexm/constants.py PAPER_DEFAULTS); listed explicitly.
+expansion_factor = 4.0              # image voxel size / 4 = pre-expansion voxel size
+min_dist_um = 0.5                   # naive watershed seed spacing (pre-expansion um)
+peak_threshold_um = 0.05            # minimum EDT value (um) of a seed
+min_split_fragment_um3 = 0.02       # watershed pieces below this are not kept (voxels erased)
+min_split_voxels = 10               # objects with fewer voxels are never split
+min_volume_um3 = 0.005              # objects below this are excluded from the tables
+min_nucleus_volume_um3 = 3.0        # nucleus noise filter (volume)
+min_nucleus_solidity = 0.7          # nucleus noise filter (solidity)
+max_elongation = 20.0               # clip for major/minor axis ratio
+max_elongation_index = 20.0         # clip for major/middle axis ratio
+max_flatness_index = 20.0           # clip for middle/minor axis ratio
+min_branch_um = 0.1                 # skeleton endpoint branches shorter than this are pruned
+skeleton_xy_downsample = 4          # skeletons computed after 4x XY downsampling (native fallback)
+neighbor_radii_um = [1.0, 2.0, 5.0] # radii of the neighbour counts
+cell_crop_margin_px = 10            # padding of the per-cell crop (voxels)
+cell_mask_min_fragment_voxels = 1000  # cell-mask cleaning in the volume step
+max_memory_gb = 20.0                # abort if the process exceeds this resident memory
+
+[bayes]
+draws = 2000
+tune = 2000
+chains = 4
+target_accept = 0.9
+random_seed = 0
+hdi_prob = 0.94
+sensitivity_target_accept = 0.95
+
+# One entry per analysed cell. The ORDER and cell_id values must stay as they are to reproduce
+# the paper's MCMC draws exactly (they set the row order and the random-effect index order).
+# voxel_size_um = calibration stored in image.tif (expanded sample, before dividing by 4).
+# raw_tif is relative to paths.raw_tif_dir and only used by the optional 'build' step;
+# how the raw TIFFs were exported from the CZI files is not recorded.
+
+[[cells]]
+cell_id = "nmat_cell1"
+condition = "Control"
+sample = "nmat_nhs_tom20_airyscanprocessing"
+qupath_image = "Nmat_NHS_TOM20_airyscanprocessing"
+cell_value = 1
+voxel_size_um = { x = 0.04966075990000905, y = 0.04966075990000905, z = 0.24321744521533428 }
+image_shape_zyx = [92, 1688, 1688]
+expected_n_objects = 170
+raw_tif = "Nmat_NHS_TOM20_airyscanprocessing.tif"
+source_czi = "Nmat_NHS_TOM20_airyscanprocessing.czi"
+notes = "Same image (field) as nmat_cell2."
+
+[[cells]]
+cell_id = "nmat_cell2"
+condition = "Control"
+sample = "nmat_nhs_tom20_airyscanprocessing"
+qupath_image = "Nmat_NHS_TOM20_airyscanprocessing"
+cell_value = 2
+voxel_size_um = { x = 0.04966075990000905, y = 0.04966075990000905, z = 0.24321744521533428 }
+image_shape_zyx = [92, 1688, 1688]
+expected_n_objects = 122
+raw_tif = "Nmat_NHS_TOM20_airyscanprocessing.tif"
+source_czi = "Nmat_NHS_TOM20_airyscanprocessing.czi"
+notes = "Same image (field) as nmat_cell1; nucleus partly cut by the field edge."
+
+[[cells]]
+cell_id = "nmat2"
+condition = "Control"
+sample = "nmat_nhs_tom20_2_airyscanprocessing"
+qupath_image = "Nmat_NHS_TOM20_2_airyscanprocessing"
+cell_value = 1
+voxel_size_um = { x = 0.04119148343012852, y = 0.04119148343012852, z = 0.20967021139252956 }
+image_shape_zyx = [70, 2040, 2040]
+expected_n_objects = 212
+# The paper build read 'Nmat_NHS_TOM20_2_airyscanprocessing.tif', a manual copy of this file
+# (byte-identical, sha256 6a5b9cc1...; copy recorded in the project notes, 2026-08-17).
+raw_tif = "Nmat_NHS_TOM20_2_airyscanprocessing-1.tif"
+source_czi = "Nmat_NHS_TOM20_2_airyscanprocessing.czi"
+
+[[cells]]
+cell_id = "nbmp_cx43_1"
+condition = "BMP4"
+sample = "nbmp_nhsesterstarred_cx43_488_1_airyscan_processing"
+qupath_image = "NBMP_NHSesterSTARred_CX43-488_1_Airyscan Processing"
+cell_value = 1
+voxel_size_um = { x = 0.04966075990000905, y = 0.04966075990000905, z = 0.24321744521533428 }
+image_shape_zyx = [101, 1688, 1688]
+expected_n_objects = 124
+raw_tif = "NBMP_NHSesterSTARred_CX43-488_1_Airyscan Processing.tif"
+source_czi = "NBMP_NHSesterSTARred_CX43-488_1_Airyscan Processing.czi"
+notes = "Co-stained for Cx43 instead of TOMM20 (project notes)."
+
+[[cells]]
+cell_id = "nbmp_tom20_2"
+condition = "BMP4"
+sample = "nbmp_tom20_2_airyscan_processing"
+qupath_image = "NBMP_TOM20_2_Airyscan Processing"
+cell_value = 1
+voxel_size_um = { x = 0.04966075990000905, y = 0.04966075990000905, z = 0.25952512832364216 }
+image_shape_zyx = [47, 1688, 1688]
+expected_n_objects = 99
+# The paper build read a manual copy of this file at the raw_tif_dir root (byte-identical,
+# sha256 217635a1...; copy recorded in the project notes).
+raw_tif = "100726-tom20/NBMP_TOM20_2_Airyscan Processing.tif"
+source_czi = "100726/NBMP_TOM20_2_Airyscan Processing.czi"
+
+[[cells]]
+cell_id = "nbmp_tom20_3"
+condition = "BMP4"
+sample = "nbmp_tom20_3_airyscan_processing"
+qupath_image = "NBMP_TOM20_3_Airyscan Processing"
+cell_value = 1
+voxel_size_um = { x = 0.0496607599895589, y = 0.0496607599895589, z = 0.25952512832364216 }
+image_shape_zyx = [48, 1688, 1688]
+expected_n_objects = 133
+# The paper build read a manual copy of this file at the raw_tif_dir root (byte-identical,
+# sha256 4851e852...; copy recorded in the project notes, 2026-08-03).
+raw_tif = "100726-tom20/NBMP_TOM20_3_Airyscan Processing.tif"
+source_czi = "100726/NBMP_TOM20_3_Airyscan Processing.czi"

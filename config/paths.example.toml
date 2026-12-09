@@ -1,0 +1,16 @@
+# Template for machine-specific data paths. Copy to config/paths.local.toml (git-ignored)
+# and edit. Relative paths are resolved against THIS file's folder (config/).
+# The values below are the folder layout of the original project checkout.
+
+[paths]
+# Per-sample folders: <semantic_dir>/<sample>/image.tif, labels/mito.tif, labels/nucleus.tif
+semantic_dir = "../data_tom20/exmseg_data"
+# QuPath per-z-slice cell-outline export: <cell_masks_dir>/<qupath_image>_z###.ome.tif
+cell_masks_dir = "../data_tom20/qppjct_nhs_tom20_annotations/export_semantic_cells/labels"
+# All outputs (per-cell tables, stats, logs). Must not be an existing results folder you want to keep.
+output_dir = "../outputs_paper"
+
+# Only needed for the optional 'build' step (re-create semantic_dir from the QuPath exports):
+raw_tif_dir = "../data_tom20/raw-tif"
+mito_zslice_dir = "../data_tom20/qppjct_nhs_tom20_annotations/export_semantic_zstack/mitochondria/labels"
+nucleus_zslice_dir = "../data_tom20/qppjct_nhs_tom20_annotations/export_semantic_zstack/nucleus_native/labels"
