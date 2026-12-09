@@ -4,7 +4,7 @@ Morphometry of individual mitochondria and whole-cell mitochondrial content in 3
 expansion-microscopy (ExM) volumes, from curated segmentation masks to cell-level statistics.
 
 This repository contains the analysis code behind the expansion-microscopy part of the mCAT
-paper (Control vs BMP4-treated adult mouse neural stem cells; 6 cells, 860 mitochondria).
+paper (Control vs BMP4-treated adult mouse neural stem cells; 6 cells, 889 mitochondria).
 Segmentation itself (the 3D U-Net used to pre-annotate the volumes) is a separate project,
 `exmseg`; the masks analysed here were fully curated by
 hand in QuPath, so the model is not needed to reproduce the results.
@@ -23,7 +23,11 @@ What the pipeline does, per annotated cell:
    neighbour counts; and a per-cell summary.
 5. **Cell, nucleus and cytoplasm volumes**, and the mitochondrial volume fraction of the cytoplasm.
 6. **Statistics** with the cell as the experimental unit: exact permutation tests on per-cell
-   values, and Bayesian hierarchical GLMs (random intercept per cell) on per-object values.
+   values, and Bayesian hierarchical GLMs (random intercept per cell) on per-object values:
+   Gamma (log link, constant shape) for skeleton length, elongation index and volume, Beta
+   (logit link) for sphericity and solidity, negative binomial (log link) for branch count.
+   Every model is checked for adequacy: its implied mean for each cell must lie within 10 %
+   of the observed cell mean, otherwise the `bayes` step fails.
 
 ## Installation
 
@@ -97,7 +101,7 @@ Steps (`--steps`, comma-separated; run in this order):
 | `volumes` | render | adds cell / nucleus / cytoplasm volumes to `cell_summary.tsv` (needs `split`) |
 | `stats` | either | exact permutation tests -> `<output_dir>/stats/*.tsv` |
 | `bayes` | stats | hierarchical GLMs -> `<output_dir>/stats/bayes/` |
-| `sensitivity` | stats | elongation-index model refitted with `target_accept` 0.95 |
+| `sensitivity` | stats | elongation-index model refitted with `sensitivity_target_accept` (a convergence check) |
 | `fullframe` (optional) | render | uncropped label volumes for data deposit -> `<output_dir>/fullframe_labels/` |
 | `verify` | either | compare outputs with `--reference DIR` |
 
@@ -179,7 +183,7 @@ are in `mitoexm/constants.py`; the paper config lists them all.
 | `cell_crop_margin_px` | 10 | margin of the per-cell crop (voxels) |
 | `cell_mask_min_fragment_voxels` | 1000 | volume step: smaller stray fragments of a cell outline are dropped |
 | `max_memory_gb` | 20 | the image steps abort above this resident memory |
-| `[bayes]` | 2000 draws, 2000 tune, 4 chains, target_accept 0.9, seed 0, 94% HDI | PyMC NUTS settings |
+| `[bayes]` | 2000 draws, 2000 tune, 4 chains, target_accept 0.95, seed 0, 94% HDI | PyMC NUTS settings |
 
 ## Outputs
 
@@ -207,7 +211,9 @@ are in `mitoexm/constants.py`; the paper config lists them all.
 `cell_level_percell.tsv`, `size_heterogeneity_percell.tsv`) and the matching
 `permutation_*.tsv` (one row per metric and pair of conditions: `observed_diff` =
 mean(group_a) - mean(group_b), `exact_p`, `n_permutations`, `min_attainable_p`).
-`stats/bayes/`: `bayesian_glm_summary.tsv`, `trace_<metric>.nc` (full posteriors), the
+`stats/bayes/`: `bayesian_glm_summary.tsv` (with `converged`: r-hat <= 1.01 and bulk ESS >= 400;
+`max_rel_dev_cell_mean` and `adequate`: the adequacy check), `model_check_cell_means.tsv`
+(observed vs model-implied mean per cell and model), `trace_<metric>.nc` (full posteriors), the
 sensitivity check, and the log.
 
 ## Known quirks and limitations
@@ -215,11 +221,6 @@ sensitivity check, and the log.
 These behaviours are part of the published results and are kept on purpose; changing them
 would change the numbers.
 
-- **Mixed instance labelling.** For three cells (`nmat_cell1`, `nmat_cell2`, `nbmp_cx43_1`)
-  the mito masks used are binary (an earlier QuPath export), so touching mitochondria are first
-  separated by plain connected components; the other three cells have border-aware masks.
-  The current QuPath project exports border-aware masks for all images, so the `build` step
-  does not recreate the binary masks of those three cells: use the deposited masks.
 - **Fragments erased by the watershed.** Watershed pieces smaller than 0.02 µm³ are not
   kept as objects and their voxels are set to background.
 - **Two versions of the cell outline.** Splitting and features use the cell outline as
@@ -228,14 +229,18 @@ would change the numbers.
   `mito_instances_split.tif` and still count as neighbours in the neighbour statistics.
 - **Sphericity** can exceed 1 for very small objects (marching-cubes discretisation; 6
   objects in the paper data). Per-cell means use the raw values; the Beta model clips to (0, 1).
-- **Objects without a skeleton** (6 small objects in the paper data) have skeleton length
+- **Objects without a skeleton** (5 small objects in the paper data) have skeleton length
   and branch count 0. They are included in per-cell means and the branch-count model, and
   excluded from the skeleton-length (Gamma) model, which needs positive values.
 - **Anisotropy.** Volumes are not resampled to isotropic voxels; measurements use the
   anisotropic voxel size.
 - **Expansion factor.** The nominal factor 4 is used for all images.
-- **Solidity model.** The Bayesian solidity model did not converge (r-hat 1.10, 244
-  divergences) and was not reported; it is still fitted for completeness.
+- **Solidity model.** The Bayesian solidity model does not converge (`converged = False` in
+  the summary) and is not reported in the paper; it is still fitted for completeness.
+- **Gamma models changed after the first draft.** The original scripts (commit `ac04eef`) used
+  a Gamma likelihood with a constant standard deviation. It failed the adequacy check
+  (model-implied cell means up to 81 % off, effects shrunk towards no change) and was replaced
+  by the standard constant-shape form; the check is now part of the `bayes` step.
 - **Errors during splitting** leave the object unsplit (as in the original code); they are
   logged and listed in `crop_info.json`, and the run reports them.
 - Statistical power: with 3 cells per condition the smallest attainable permutation p-value

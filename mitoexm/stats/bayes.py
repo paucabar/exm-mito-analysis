@@ -7,6 +7,17 @@ Model, per metric:
 The first condition in the config is the reference level, so ``cond_effect`` is the effect
 of the second condition on the link scale (log for Gamma / NegativeBinomial, logit for Beta).
 
+Gamma dispersion: constant shape (alpha), so the SD scales with the mean (the standard Gamma
+GLM). The snapshot code (ac04eef) used a constant SD (PyMC mu/sigma form); that model failed the
+adequacy check below (model-implied cell means up to 81 % off the observed ones) and was replaced
+on 2026-12-09.
+
+Adequacy check (every model): the posterior mean of each cell's implied mean,
+inverse_link(intercept + cond_effect + cell_re), is compared with the observed mean of the
+values the model was fitted to. Results go to model_check_cell_means.tsv and the summary
+columns max_rel_dev_cell_mean / adequate; the bayes step fails if any model exceeds
+adequacy_max_rel_dev. Convergence (r_hat, ESS) is reported in the 'converged' column.
+
 Data handling (unchanged from export_bayesian_stats_paper.py, snapshot ac04eef):
 - Gamma: rows with a value <= 0 are dropped (e.g. objects without a skeleton have
   skeleton_length_um == 0).
@@ -53,7 +64,8 @@ def _linear_predictor(pm, intercept_mu, n_cells, n_effects, cell_idx, cond_idx_p
 
 
 def fit_gamma(raw, metric, conditions, sampler):
-    """Log-link Gamma GLM (continuous, positive, right-skewed); non-positive values dropped."""
+    """Log-link Gamma GLM with constant shape (continuous, positive, right-skewed);
+    non-positive values dropped. Returns (trace, fitted data, data-handling note)."""
     import pymc as pm
     d = raw.dropna(subset=[metric]).copy()
     n_before = len(d)
@@ -62,10 +74,10 @@ def fit_gamma(raw, metric, conditions, sampler):
     y = d[metric].values
     with pm.Model():
         eta = _linear_predictor(pm, float(np.log(y.mean())), len(cells), len(conditions) - 1, cell_idx, cond_idx_per_cell)
-        sigma = pm.HalfNormal("sigma", sigma=y.std())
-        pm.Gamma("y_obs", mu=pm.math.exp(eta), sigma=sigma, observed=y)
+        shape = pm.HalfNormal("shape", sigma=10)
+        pm.Gamma("y_obs", alpha=shape, beta=shape / pm.math.exp(eta), observed=y)
         trace = pm.sample(**sampler)
-    return trace, len(d), f"dropped {n_before - len(d)} non-positive"
+    return trace, d, f"dropped {n_before - len(d)} non-positive"
 
 
 def fit_beta(raw, metric, conditions, sampler):
@@ -87,7 +99,7 @@ def fit_beta(raw, metric, conditions, sampler):
         kappa = pm.HalfNormal("kappa", sigma=50)
         pm.Beta("y_obs", alpha=mu * kappa, beta=(1 - mu) * kappa, observed=y)
         trace = pm.sample(**sampler)
-    return trace, len(d), f"clipped {n_clipped} >1"
+    return trace, d, f"clipped {n_clipped} >1"
 
 
 def fit_negbinom(raw, metric, conditions, sampler):
@@ -101,13 +113,42 @@ def fit_negbinom(raw, metric, conditions, sampler):
         alpha = pm.HalfNormal("alpha", sigma=5)
         pm.NegativeBinomial("y_obs", mu=pm.math.exp(eta), alpha=alpha, observed=y)
         trace = pm.sample(**sampler)
-    return trace, len(d), "none"
+    return trace, d, "none"
 
 
 FITTERS = {"Gamma": fit_gamma, "Beta": fit_beta, "NegativeBinomial": fit_negbinom}
 
+# Convergence thresholds for the informational 'converged' column (Vehtari et al. 2021).
+MAX_R_HAT = 1.01
+MIN_ESS_BULK = 400
 
-def summarize(trace, metric, family, link, n_obs, handling, cfg, out_dir: Path, log) -> dict:
+
+def cell_mean_check(trace, d, metric, link, conditions) -> pd.DataFrame:
+    """Model-implied vs observed mean per cell (adequacy check).
+
+    d is the data the model was fitted to (after dropping/clipping). Returns one row per cell
+    with the observed mean, the posterior mean of inverse_link(intercept + cond_effect +
+    cell_re) and their relative deviation (model / observed - 1)."""
+    cells, _, cond_idx_per_cell = _cell_indices(d, conditions)
+    post = trace.posterior
+    intercept = post["intercept"].values.reshape(-1)
+    effect = post["cond_effect"].values.reshape(-1, len(conditions) - 1)
+    cell_re = post["cell_re"].values.reshape(-1, len(cells))
+    observed = d.groupby("cell")[metric].mean()
+    rows = []
+    for j, cell in enumerate(cells):
+        k = cond_idx_per_cell[j]
+        eta = intercept + (effect[:, k - 1] if k > 0 else 0.0) + cell_re[:, j]
+        mu = 1.0 / (1.0 + np.exp(-eta)) if link == "logit" else np.exp(eta)
+        model_mean = float(mu.mean())
+        rows.append({"metric": metric, "cell": cell, "condition": conditions[k],
+                     "observed_mean": float(observed[cell]), "model_mean": model_mean,
+                     "rel_dev": model_mean / float(observed[cell]) - 1.0})
+    return pd.DataFrame(rows)
+
+
+def summarize(trace, metric, family, link, n_obs, handling, cfg, out_dir: Path, log,
+              check: pd.DataFrame | None = None) -> dict:
     """Save the posterior, append one summary row to bayesian_glm_summary.tsv and log it."""
     import arviz as az
     conditions = cfg.conditions
@@ -129,7 +170,12 @@ def summarize(trace, metric, family, link, n_obs, handling, cfg, out_dir: Path, 
         "p_effect_lt0": float((vals < 0).mean()), "p_effect_gt0": float((vals > 0).mean()),
         "hdi_excludes_0": bool(s[lo_name] > 0 or s[hi_name] < 0),
         "r_hat": s["r_hat"], "ess_bulk": s["ess_bulk"], "divergences": n_div,
+        "converged": bool(s["r_hat"] <= MAX_R_HAT and s["ess_bulk"] >= MIN_ESS_BULK),
     }
+    if check is not None:
+        max_dev = float(check["rel_dev"].abs().max())
+        row["max_rel_dev_cell_mean"] = max_dev
+        row["adequate"] = bool(max_dev <= cfg.bayes["adequacy_max_rel_dev"])
     summary_tsv = out_dir / "bayesian_glm_summary.tsv"
     pd.DataFrame([row]).to_csv(summary_tsv, sep="\t", index=False, mode="a", header=not summary_tsv.exists())
     log(f"=== {metric} ({family}, {link}) n={n_obs} [{handling}] ===")
@@ -137,7 +183,11 @@ def summarize(trace, metric, family, link, n_obs, handling, cfg, out_dir: Path, 
         f"{hdi:.0%} HDI=[{row[lo_name]:.4f}, {row[hi_name]:.4f}]  "
         f"{ratio_name}={row['ratio_mean']:.3f} [{row[f'ratio_{lo_name}']:.3f}, {row[f'ratio_{hi_name}']:.3f}]  "
         f"P(<0)={row['p_effect_lt0']:.3f}  r_hat={row['r_hat']:.3f}  "
-        f"ess={row['ess_bulk']:.0f}  div={n_div}\n")
+        f"ess={row['ess_bulk']:.0f}  div={n_div}  converged={row['converged']}")
+    if check is not None:
+        log(f"  adequacy: max |model/observed - 1| of cell means = {row['max_rel_dev_cell_mean']:.3f} "
+            f"(limit {cfg.bayes['adequacy_max_rel_dev']}) -> {'OK' if row['adequate'] else 'FAILED'}")
+    log("")
     return row
 
 
@@ -147,21 +197,31 @@ def _check_two_conditions(cfg):
                          f"(config lists {cfg.conditions})")
 
 
-def run_all(cfg, out_dir: Path, log) -> None:
-    """Fit every model in BAYES_PLAN (fast continuous metrics first, count model last)."""
+def run_all(cfg, out_dir: Path, log) -> list[str]:
+    """Fit every model in BAYES_PLAN (fast continuous metrics first, count model last).
+
+    Returns the metrics whose model failed the adequacy check (empty list = all passed)."""
     _check_two_conditions(cfg)
     out_dir.mkdir(parents=True, exist_ok=True)
     summary_tsv = out_dir / "bayesian_glm_summary.tsv"
-    if summary_tsv.exists():
-        summary_tsv.unlink()  # only reached with --overwrite (guarded by the caller)
+    check_tsv = out_dir / "model_check_cell_means.tsv"
+    for f in (summary_tsv, check_tsv):
+        if f.exists():
+            f.unlink()  # only reached with --overwrite (guarded by the caller)
     raw = load_object_tables(cfg.path("output_dir"), cfg.cells)
     log(f"Loaded {len(raw)} objects across {raw['cell'].nunique()} cells "
         f"({raw.groupby('condition')['cell'].nunique().to_dict()}); sampler {_sampler(cfg)}")
+    failed = []
     for metric, family, link in BAYES_PLAN:
         log(f"--- fitting {metric} ---")
-        trace, n_obs, handling = FITTERS[family](raw, metric, cfg.conditions, _sampler(cfg))
-        summarize(trace, metric, family, link, n_obs, handling, cfg, out_dir, log)
-    log("ALL DONE")
+        trace, d, handling = FITTERS[family](raw, metric, cfg.conditions, _sampler(cfg))
+        check = cell_mean_check(trace, d, metric, link, cfg.conditions)
+        check.to_csv(check_tsv, sep="\t", index=False, mode="a", header=not check_tsv.exists())
+        row = summarize(trace, metric, family, link, len(d), handling, cfg, out_dir, log, check=check)
+        if not row["adequate"]:
+            failed.append(metric)
+    log("ALL DONE" if not failed else f"ALL FITTED; adequacy check FAILED for: {', '.join(failed)}")
+    return failed
 
 
 def run_sensitivity(cfg, out_dir: Path, log) -> None:
@@ -173,7 +233,8 @@ def run_sensitivity(cfg, out_dir: Path, log) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     ta = cfg.bayes["sensitivity_target_accept"]
     raw = load_object_tables(cfg.path("output_dir"), cfg.cells)
-    trace, n_obs, handling = fit_gamma(raw, "elongation_index", cfg.conditions, _sampler(cfg, target_accept=ta))
+    trace, d, handling = fit_gamma(raw, "elongation_index", cfg.conditions, _sampler(cfg, target_accept=ta))
+    n_obs = len(d)
     az.to_netcdf(trace, out_dir / "trace_elongation_index_ta095.nc")
     hdi = cfg.bayes["hdi_prob"]
     lo_name, hi_name = f"hdi_{(1 - hdi) / 2 * 100:g}%", f"hdi_{(1 + hdi) / 2 * 100:g}%"

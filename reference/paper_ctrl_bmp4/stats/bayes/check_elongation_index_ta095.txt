@@ -1,1 +1,1 @@
-elongation_index target_accept=0.95 n=860: effect=-0.1830 94% HDI=[-0.2800, -0.0810] ratio=0.834 [0.756, 0.922] P(<0)=0.996 r_hat=1.000 ess=2732 div=7
+elongation_index target_accept=0.95 n=889: effect=-0.4890 94% HDI=[-0.6890, -0.2970] ratio=0.616 [0.502, 0.743] P(<0)=1.000 r_hat=1.000 ess=2020 div=3

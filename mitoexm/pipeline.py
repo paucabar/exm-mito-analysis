@@ -285,7 +285,11 @@ def step_bayes(cfg: RunConfig, log: Log, overwrite: bool = False) -> None:
     from .stats import bayes
     out = stats_dir(cfg) / "bayes"
     _guard_outputs([out / "bayesian_glm_summary.tsv"], overwrite)
-    bayes.run_all(cfg, out, log)
+    failed = bayes.run_all(cfg, out, log)
+    if failed:
+        raise StepError(f"model adequacy check failed for {failed}: model-implied cell means deviate "
+                        f"more than {cfg.bayes['adequacy_max_rel_dev']:.0%} from the observed means "
+                        f"(see {out / 'model_check_cell_means.tsv'})")
 
 
 def step_sensitivity(cfg: RunConfig, log: Log, overwrite: bool = False) -> None:

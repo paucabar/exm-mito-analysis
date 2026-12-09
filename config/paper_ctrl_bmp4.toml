@@ -1,8 +1,12 @@
-# Run configuration for the mCAT paper ExM analysis: Control vs BMP4, 6 cells, 860 mitochondria.
+# Run configuration for the mCAT paper ExM analysis: Control vs BMP4, 6 cells, 889 mitochondria.
 #
 # Cell list: mito-exm-render project notes (dataset finalised 2026-08-17) and the FILE_MAP of
-# export_bayesian_stats_paper.py (snapshot commit ac04eef). Object counts: run.log of the paper
-# Bayesian run (860 objects) and the per-cell mito_features.tsv files.
+# export_bayesian_stats_paper.py (snapshot commit ac04eef). Object counts: per-cell mito_features.tsv
+# of the paper run from border-aware masks (889 objects, 2026-12-09; see reference/README.md).
+#
+# Inputs: semantic sample folders built by the 'build' step from the current QuPath export
+# (mito with interior + border classes for all cells). The first draft analysed three cells
+# (nmat_cell1, nmat_cell2, nbmp_cx43_1) from older binary masks (git history, commit f8e0c02).
 #
 # Machine-specific paths are NOT set here: copy config/paths.example.toml to
 # config/paths.local.toml (git-ignored) and edit it, or pass --paths.
@@ -34,7 +38,7 @@ max_memory_gb = 20.0                # abort if the process exceeds this resident
 draws = 2000
 tune = 2000
 chains = 4
-target_accept = 0.9
+target_accept = 0.95                # 0.9 did not converge for elongation_index on these data
 random_seed = 0
 hdi_prob = 0.94
 sensitivity_target_accept = 0.95
@@ -53,7 +57,7 @@ qupath_image = "Nmat_NHS_TOM20_airyscanprocessing"
 cell_value = 1
 voxel_size_um = { x = 0.04966075990000905, y = 0.04966075990000905, z = 0.24321744521533428 }
 image_shape_zyx = [92, 1688, 1688]
-expected_n_objects = 170
+expected_n_objects = 194
 raw_tif = "Nmat_NHS_TOM20_airyscanprocessing.tif"
 source_czi = "Nmat_NHS_TOM20_airyscanprocessing.czi"
 notes = "Same image (field) as nmat_cell2."
@@ -93,7 +97,7 @@ qupath_image = "NBMP_NHSesterSTARred_CX43-488_1_Airyscan Processing"
 cell_value = 1
 voxel_size_um = { x = 0.04966075990000905, y = 0.04966075990000905, z = 0.24321744521533428 }
 image_shape_zyx = [101, 1688, 1688]
-expected_n_objects = 124
+expected_n_objects = 129
 raw_tif = "NBMP_NHSesterSTARred_CX43-488_1_Airyscan Processing.tif"
 source_czi = "NBMP_NHSesterSTARred_CX43-488_1_Airyscan Processing.czi"
 notes = "Co-stained for Cx43 instead of TOMM20 (project notes)."
@@ -118,7 +122,9 @@ condition = "BMP4"
 sample = "nbmp_tom20_3_airyscan_processing"
 qupath_image = "NBMP_TOM20_3_Airyscan Processing"
 cell_value = 1
-voxel_size_um = { x = 0.0496607599895589, y = 0.0496607599895589, z = 0.25952512832364216 }
+# Calibration of the raw TIFF read by the build step. The first-draft image.tif carried
+# x = y = 0.0496607599895589 (relative difference 2e-10, header only; pixels identical).
+voxel_size_um = { x = 0.04966075990000905, y = 0.04966075990000905, z = 0.25952512832364216 }
 image_shape_zyx = [48, 1688, 1688]
 expected_n_objects = 133
 # The paper build read a manual copy of this file at the raw_tif_dir root (byte-identical,

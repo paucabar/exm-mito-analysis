@@ -49,11 +49,14 @@ BAYES_DEFAULTS = {
     "draws": 2000,
     "tune": 2000,
     "chains": 4,
-    "target_accept": 0.9,
+    "target_accept": 0.95,
     "random_seed": 0,
     "hdi_prob": 0.94,
-    # Sensitivity refit of elongation_index with a higher target_accept (paper check).
+    # Separate refit of elongation_index (kept as a check; equals target_accept in the paper run).
     "sensitivity_target_accept": 0.95,
+    # Adequacy check: the bayes step fails if any model-implied cell mean deviates more than
+    # this fraction from the observed cell mean.
+    "adequacy_max_rel_dev": 0.10,
 }
 
 # Metrics analysed by each statistics step (order = output row order).

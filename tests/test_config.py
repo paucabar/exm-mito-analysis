@@ -16,7 +16,7 @@ class TestPaperConfig(unittest.TestCase):
         self.assertEqual(cfg.conditions, ["Control", "BMP4"])
         self.assertEqual([c.cell_id for c in cfg.cells],
                          ["nmat_cell1", "nmat_cell2", "nmat2", "nbmp_cx43_1", "nbmp_tom20_2", "nbmp_tom20_3"])
-        self.assertEqual(sum(c.expected_n_objects for c in cfg.cells), 860)
+        self.assertEqual(sum(c.expected_n_objects for c in cfg.cells), 889)
         self.assertEqual(cfg.params, PAPER_DEFAULTS)  # config lists the paper values explicitly
         self.assertEqual(cfg.params["min_dist_um"], 0.5)
         self.assertEqual(cfg.bayes["random_seed"], 0)
