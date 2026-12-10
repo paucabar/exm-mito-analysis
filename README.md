@@ -264,7 +264,7 @@ config/                  paper configuration and the paths template
 reference/paper_ctrl_bmp4/  frozen paper outputs used by the regression test
 tests/                   unit tests and the regression test (python -m unittest discover -s tests -t .)
 qupath-scripts/          QuPath export / import scripts used to create the inputs
-archive/                 historical scripts (thesis, exploratory, 3D rendering); not maintained
+archive/                 historical scripts (exploratory analyses, 3D rendering); not maintained
 environment-*.yml, environment/   exact conda environments
 ```
 

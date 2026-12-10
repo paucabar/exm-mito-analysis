@@ -28,7 +28,7 @@ working tree that produced the mCAT paper outputs"), where they sit at the repos
 
 - Napari 3D rendering and animations: `render.py`, `render_story2_split.py`,
   `render_story3_clip.py`, `compare.py`, `visualize_hollow_region.py`.
-- Thesis / exploratory analyses (9 cells, including coculture): `analyze_*`, `compute_membrane_radial_profiles.py`,
+- Exploratory analyses (9 cells, including coculture): `analyze_*`, `compute_membrane_radial_profiles.py`,
   `compute_relative_depth_profiles.py`, `export_bayesian_stats.py`, `export_bayesian_stats_v2.py`,
   `export_bayesian_stats_v3.py`, `export_condition_comparison.py`, `export_instance_stats_comparison.py`,
   `export_membrane_radial_comparison.py`, `export_mixedlm_stats.py` (retracted approach),
