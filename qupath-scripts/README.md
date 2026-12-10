@@ -16,7 +16,8 @@ Groovy scripts run inside the QuPath project that holds the manual annotations (
 Labels are written as `.ome.tif`: QuPath's plain ImageJ TIFF writer fails for label servers
 over multi-channel images. The mito border is 2 px wide and drawn on the annotated object edge.
 
-Note: in the paper data, the mito masks of `Nmat_NHS_TOM20_airyscanprocessing` (cells
-`nmat_cell1`, `nmat_cell2`) and `NBMP_NHSesterSTARred_CX43-488_1_Airyscan Processing`
-(`nbmp_cx43_1`) come from an earlier, binary export (no border class); see the main README,
-"Known quirks".
+Note: in the paper analysis all six cells use masks built by `--steps build` from these
+exports, with the border class. The first manuscript draft used an earlier, binary export
+(no border class) for `Nmat_NHS_TOM20_airyscanprocessing` (cells `nmat_cell1`, `nmat_cell2`)
+and `NBMP_NHSesterSTARred_CX43-488_1_Airyscan Processing` (`nbmp_cx43_1`); see
+`reference/README.md`.

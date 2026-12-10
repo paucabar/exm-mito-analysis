@@ -114,10 +114,13 @@ Every run is logged to `<output_dir>/logs/pipeline.log`.
 
 ## Reproducing the paper
 
-1. Obtain the data deposit (images, curated masks; see "Data availability" in the article) and
-   arrange it as in [Data layout](#data-layout).
-2. Set the paths in `config/paths.local.toml`.
-3. Run `--steps measure` (mito-render), then `--steps statistics` (mito-stats).
+1. Obtain the ExM data record (raw images as CZI and TIFF, curated annotations as exported
+   from QuPath; see "Data availability" in the article).
+2. Copy `config/paths.deposit.example.toml` to `config/paths.local.toml` and point it at the
+   record and at a new, empty working folder.
+3. Run `--steps build,check,split,volumes` (mito-render; `build` assembles the image and mask
+   volumes from the TIFFs and the per-slice QuPath exports), then `--steps statistics`
+   (mito-stats).
    On the original workstation (Windows, 64 GB RAM) the image steps took about 2 h for the
    6 cells (split about 85 min, volumes about 45 min; peak memory of the split about 12 GB);
    the statistics take about 3 min.
