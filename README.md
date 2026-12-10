@@ -276,7 +276,7 @@ See `CITATION.cff`. Please also cite the article (reference to be added on publi
 
 - [exmseg](https://github.com/paucabar/exmseg): the 3D segmentation models used to
   pre-annotate the volumes before manual curation.
-- `nsc-bmp4-cellpainting` (planned name): the Cell Painting analysis of the same paper.
+- [nsc-bmp4-cellpainting](https://github.com/paucabar/nsc-bmp4-cellpainting): the Cell Painting analysis of the same paper.
 
 ## License
 
