@@ -1,7 +1,7 @@
 """Per-object morphometric features and the per-cell summary.
 
 Numerical code copied unchanged from the original utils.py and
-split_mito_skeleton.recompute_features (snapshot commit ac04eef). All measurements use
+split_mito_skeleton.recompute_features (snapshot commit c97da69). All measurements use
 the physical (pre-expansion) voxel size ``scale_zyx`` = image voxel size / expansion factor;
 volumes are not resampled to isotropic voxels.
 """

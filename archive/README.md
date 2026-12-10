@@ -6,7 +6,7 @@ to the repository root, which they computed from their own location, so most wil
 from `archive/`) and several refer to the coculture (BD) cells, which are not part of the
 published analysis.
 
-To run any of them exactly as they were run, check out commit `ac04eef` ("Snapshot of the
+To run any of them exactly as they were run, check out commit `c97da69` ("Snapshot of the
 working tree that produced the mCAT paper outputs"), where they sit at the repository root.
 
 ## Superseded by the `mitoexm` package (paper pipeline)

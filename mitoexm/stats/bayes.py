@@ -8,7 +8,7 @@ The first condition in the config is the reference level, so ``cond_effect`` is 
 of the second condition on the link scale (log for Gamma / NegativeBinomial, logit for Beta).
 
 Gamma dispersion: constant shape (alpha), so the SD scales with the mean (the standard Gamma
-GLM). The snapshot code (ac04eef) used a constant SD (PyMC mu/sigma form); that model failed the
+GLM). The snapshot code (c97da69) used a constant SD (PyMC mu/sigma form); that model failed the
 adequacy check below (model-implied cell means up to 81 % off the observed ones) and was replaced
 on 2026-12-09.
 
@@ -18,7 +18,7 @@ values the model was fitted to. Results go to model_check_cell_means.tsv and the
 columns max_rel_dev_cell_mean / adequate; the bayes step fails if any model exceeds
 adequacy_max_rel_dev. Convergence (r_hat, ESS) is reported in the 'converged' column.
 
-Data handling (unchanged from export_bayesian_stats_paper.py, snapshot ac04eef):
+Data handling (unchanged from export_bayesian_stats_paper.py, snapshot c97da69):
 - Gamma: rows with a value <= 0 are dropped (e.g. objects without a skeleton have
   skeleton_length_um == 0).
 - Beta: only rows with has_<metric> == True (if that column exists); values are clipped to

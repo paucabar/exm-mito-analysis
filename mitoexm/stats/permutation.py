@@ -13,7 +13,7 @@ Per-cell values come from the split pipeline outputs:
 - size heterogeneity: Gini, top-1/top-5 volume fraction, L50 fraction of per-object volume.
 
 Formulas copied unchanged from export_permutation_stats.py,
-export_cell_level_comparison.py and export_size_heterogeneity_comparison.py (snapshot ac04eef).
+export_cell_level_comparison.py and export_size_heterogeneity_comparison.py (snapshot c97da69).
 """
 from __future__ import annotations
 

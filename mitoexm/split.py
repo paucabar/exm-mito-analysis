@@ -3,7 +3,7 @@
 Each instance is split independently: Euclidean distance transform (physical units) ->
 local maxima at least ``min_dist_um`` apart (rectangular window) -> seeded watershed on
 -EDT inside the object. Numerical code copied unchanged from the original
-split_mito_naive_watershed.py (snapshot commit ac04eef).
+split_mito_naive_watershed.py (snapshot commit c97da69).
 """
 from __future__ import annotations
 

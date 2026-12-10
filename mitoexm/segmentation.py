@@ -1,7 +1,7 @@
 """Instance labelling, nucleus filtering, cell assignment and per-cell cropping.
 
 Numerical code copied unchanged from the original utils.py / split_mito_skeleton.py
-(snapshot commit ac04eef); only names, docstrings and the extra ``slices`` yielded by
+(snapshot commit c97da69); only names, docstrings and the extra ``slices`` yielded by
 :func:`iter_cell_crops` are new.
 """
 from __future__ import annotations

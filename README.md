@@ -243,7 +243,7 @@ would change the numbers.
 - **Solidity model.** The Bayesian solidity model did not converge on the first-draft inputs;
   on the current inputs it converges (`converged = True` in the reference summary). It is
   fitted for completeness and not reported in the paper's main results.
-- **Gamma models changed after the first draft.** The original scripts (commit `ac04eef`) used
+- **Gamma models changed after the first draft.** The original scripts (commit `c97da69`) used
   a Gamma likelihood with a constant standard deviation. It failed the adequacy check
   (model-implied cell means up to 81 % off, effects shrunk towards no change) and was replaced
   by the standard constant-shape form; the check is now part of the `bayes` step.

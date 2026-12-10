@@ -1,12 +1,12 @@
 # Run configuration for the mCAT paper ExM analysis: Control vs BMP4, 6 cells, 889 mitochondria.
 #
 # Cell list: mito-exm-render project notes (dataset finalised 2026-08-17) and the FILE_MAP of
-# export_bayesian_stats_paper.py (snapshot commit ac04eef). Object counts: per-cell mito_features.tsv
+# export_bayesian_stats_paper.py (snapshot commit c97da69). Object counts: per-cell mito_features.tsv
 # of the paper run from border-aware masks (889 objects, 2026-12-09; see reference/README.md).
 #
 # Inputs: semantic sample folders built by the 'build' step from the current QuPath export
 # (mito with interior + border classes for all cells). The first draft analysed three cells
-# (nmat_cell1, nmat_cell2, nbmp_cx43_1) from older binary masks (git history, commit f8e0c02).
+# (nmat_cell1, nmat_cell2, nbmp_cx43_1) from older binary masks (git history, commit 79d882f).
 #
 # Machine-specific paths are NOT set here: copy config/paths.example.toml to
 # config/paths.local.toml (git-ignored) and edit it, or pass --paths.

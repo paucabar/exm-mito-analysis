@@ -13,7 +13,7 @@ Files are stored byte-for-byte (`.gitattributes`: no line-ending conversion); ch
 
 History. The first manuscript draft used tables in which three cells (`nmat_cell1`,
 `nmat_cell2`, `nbmp_cx43_1`) came from older binary masks, and Gamma models with a constant
-standard deviation (860 mitochondria). Those tables are kept in git history (commit `f8e0c02`).
-The release regression (2026-12-09) showed that both the original scripts (commit `ac04eef`)
+standard deviation (860 mitochondria). Those tables are kept in git history (commit `79d882f`).
+The release regression (2026-12-09) showed that both the original scripts (commit `c97da69`)
 and this package reproduce them exactly, so the change to this reference reflects the new
 inputs and the corrected Gamma model, not a change in the processing code.

@@ -1,6 +1,6 @@
 """Cell, nucleus and cytoplasm volumes, and mitochondrial volume fraction of the cytoplasm.
 
-Same computation as the original compute_cell_nucleus_volumes.py (snapshot ac04eef):
+Same computation as the original compute_cell_nucleus_volumes.py (snapshot c97da69):
 on the full (uncropped) frame, the cell-outline mask is cleaned of small fragments,
 nucleus components are assigned to cells by majority overlap and filtered by
 volume/solidity, and voxel counts are converted with the pre-expansion voxel volume.
