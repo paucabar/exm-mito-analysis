@@ -1,5 +1,7 @@
 # exm-mito-analysis
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25073101.svg)](https://doi.org/10.5281/zenodo.25073101)
+
 Morphometry of individual mitochondria and whole-cell mitochondrial content in 3D
 expansion-microscopy (ExM) volumes, from curated segmentation masks to cell-level statistics.
 The Python package is imported as `mitoexm`.
@@ -270,7 +272,9 @@ environment-*.yml, environment/   exact conda environments
 
 ## Citation
 
-See `CITATION.cff`. Please also cite the article (reference to be added on publication).
+See `CITATION.cff`. Release v1.0.0 is archived on Zenodo, https://doi.org/10.5281/zenodo.25073102
+(all versions: https://doi.org/10.5281/zenodo.25073101). Please also cite the article (reference to be
+added on publication).
 
 ## Related repositories
 

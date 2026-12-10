@@ -27,8 +27,12 @@ keywords:
   - Bayesian hierarchical models
   - neural stem cells
   - BMP4
-# Placeholders, to be filled in on publication (add only once the DOIs exist):
-# doi: "<Zenodo DOI of this software release>"
+doi: "10.5281/zenodo.25073101"                 # concept DOI (all versions)
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.25073102"
+    description: "Zenodo archive of release v1.0.0"
+# Placeholder, to be filled in on publication:
 # preferred-citation:
 #   type: article
 #   title: "<article title>"
