@@ -2,7 +2,7 @@ import qupath.lib.regions.RegionRequest
 
 // ── Configuration ────────────────────────────────────────────────────────────
 // Nucleus 3D z-stack export at NATIVE resolution -- for building
-// mito-exm-render's exmseg_data GT folders (image.tif + labels/{mito,nucleus}.tif
+// exm-mito-analysis's exmseg_data GT folders (image.tif + labels/{mito,nucleus}.tif
 // all sharing the same shape), NOT for exmseg-2d training (that pipeline uses
 // export_semantic_nucleus_zstack.groovy's downsample=3.0 output, left
 // untouched -- this script writes to a separate 'nucleus_native' folder so

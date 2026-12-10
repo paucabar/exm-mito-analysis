@@ -2,19 +2,40 @@ cff-version: 1.2.0
 message: >-
   If you use this software, please cite it using the metadata below and the
   associated article (to be added once published).
-title: "mito-exm-render: mitochondrial morphometry in 3D expansion-microscopy volumes"
 type: software
+title: "exm-mito-analysis: mitochondrial morphometry in 3D expansion-microscopy volumes"
+abstract: >-
+  Morphometry of individual mitochondria and whole-cell mitochondrial content in
+  3D expansion-microscopy volumes, from curated segmentation masks to cell-level
+  statistics (exact permutation tests and Bayesian hierarchical GLMs, with the cell
+  as the experimental unit). It contains the analysis code behind the
+  expansion-microscopy part of a study of Control vs BMP4-treated adult mouse
+  neural stem cells (6 cells, 889 mitochondria).
 authors:
   - family-names: Carrillo-Barberà
     given-names: Pau
-repository-code: "https://github.com/paucabar/mito-exm-render"
+    orcid: "https://orcid.org/0000-0002-6214-6238"
+repository-code: "https://github.com/paucabar/exm-mito-analysis"
 license: Apache-2.0
 version: 1.0.0
 keywords:
   - expansion microscopy
   - mitochondria
   - morphometry
+  - 3D image analysis
   - bioimage analysis
+  - Bayesian hierarchical models
   - neural stem cells
-# TODO before release: add ORCID, the Zenodo DOI of the release and a
-# preferred-citation block for the article.
+  - BMP4
+# Placeholders, to be filled in on publication (add only once the DOIs exist):
+# doi: "<Zenodo DOI of this software release>"
+# preferred-citation:
+#   type: article
+#   title: "<article title>"
+#   authors:
+#     - family-names: Carrillo-Barberà
+#       given-names: Pau
+#       orcid: "https://orcid.org/0000-0002-6214-6238"
+#   journal: "<journal>"
+#   year: <year>
+#   doi: "<article DOI>"

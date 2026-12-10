@@ -1,7 +1,8 @@
-# mito-exm-render
+# exm-mito-analysis
 
 Morphometry of individual mitochondria and whole-cell mitochondrial content in 3D
 expansion-microscopy (ExM) volumes, from curated segmentation masks to cell-level statistics.
+The Python package is imported as `mitoexm`.
 
 This repository contains the analysis code behind the expansion-microscopy part of the mCAT
 paper (Control vs BMP4-treated adult mouse neural stem cells; 6 cells, 889 mitochondria).
@@ -40,6 +41,8 @@ this repository (they have not been re-created from these files on another machi
 | `environment-stats.yml` (lock: `environment/explicit-stats-win64.txt`) | statistics: `stats`, `bayes`, `sensitivity` (pandas, PyMC 5.25, ArviZ) |
 
 ```bash
+git clone https://github.com/paucabar/exm-mito-analysis
+cd exm-mito-analysis
 conda env create -f environment-render.yml   # creates "mito-render"
 conda env create -f environment-stats.yml    # creates "mito-stats"
 ```
@@ -101,7 +104,7 @@ Steps (`--steps`, comma-separated; run in this order):
 | `volumes` | render | adds cell / nucleus / cytoplasm volumes to `cell_summary.tsv` (needs `split`) |
 | `stats` | either | exact permutation tests -> `<output_dir>/stats/*.tsv` |
 | `bayes` | stats | hierarchical GLMs -> `<output_dir>/stats/bayes/` |
-| `sensitivity` | stats | elongation-index model refitted with `sensitivity_target_accept` (a convergence check) |
+| `sensitivity` | stats | elongation-index model refitted with `sensitivity_target_accept` (a convergence check; in the paper config it equals `target_accept`, so it repeats the main fit) |
 | `fullframe` (optional) | render | uncropped label volumes for data deposit -> `<output_dir>/fullframe_labels/` |
 | `verify` | either | compare outputs with `--reference DIR` |
 
@@ -115,8 +118,9 @@ Every run is logged to `<output_dir>/logs/pipeline.log`.
    arrange it as in [Data layout](#data-layout).
 2. Set the paths in `config/paths.local.toml`.
 3. Run `--steps measure` (mito-render), then `--steps statistics` (mito-stats).
-   On the original workstation the image steps took about XX min for the 6 cells (peak memory
-   about XX GB); the statistics take a few minutes.
+   On the original workstation (Windows, 64 GB RAM) the image steps took about 2 h for the
+   6 cells (split about 85 min, volumes about 45 min; peak memory of the split about 12 GB);
+   the statistics take about 3 min.
 4. Check the outputs against the frozen paper reference:
 
 ```bash
@@ -184,6 +188,7 @@ are in `mitoexm/constants.py`; the paper config lists them all.
 | `cell_mask_min_fragment_voxels` | 1000 | volume step: smaller stray fragments of a cell outline are dropped |
 | `max_memory_gb` | 20 | the image steps abort above this resident memory |
 | `[bayes]` | 2000 draws, 2000 tune, 4 chains, target_accept 0.95, seed 0, 94% HDI | PyMC NUTS settings |
+| `adequacy_max_rel_dev` (`[bayes]`) | 0.10 | the `bayes` step fails if any model-implied cell mean deviates more than this fraction from the observed cell mean |
 
 ## Outputs
 
@@ -235,8 +240,9 @@ would change the numbers.
 - **Anisotropy.** Volumes are not resampled to isotropic voxels; measurements use the
   anisotropic voxel size.
 - **Expansion factor.** The nominal factor 4 is used for all images.
-- **Solidity model.** The Bayesian solidity model does not converge (`converged = False` in
-  the summary) and is not reported in the paper; it is still fitted for completeness.
+- **Solidity model.** The Bayesian solidity model did not converge on the first-draft inputs;
+  on the current inputs it converges (`converged = True` in the reference summary). It is
+  fitted for completeness and not reported in the paper's main results.
 - **Gamma models changed after the first draft.** The original scripts (commit `ac04eef`) used
   a Gamma likelihood with a constant standard deviation. It failed the adequacy check
   (model-implied cell means up to 81 % off, effects shrunk towards no change) and was replaced
@@ -262,6 +268,12 @@ environment-*.yml, environment/   exact conda environments
 ## Citation
 
 See `CITATION.cff`. Please also cite the article (reference to be added on publication).
+
+## Related repositories
+
+- [exmseg](https://github.com/paucabar/exmseg): the 3D segmentation models used to
+  pre-annotate the volumes before manual curation.
+- `nsc-bmp4-cellpainting` (planned name): the Cell Painting analysis of the same paper.
 
 ## License
 

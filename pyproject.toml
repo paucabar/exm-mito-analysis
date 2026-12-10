@@ -9,6 +9,7 @@ description = "Per-mitochondrion and per-cell morphometry of 3D expansion-micros
 readme = "README.md"
 license = { text = "Apache-2.0" }
 authors = [{ name = "Pau Carrillo-Barberà" }]
+keywords = ["expansion microscopy", "mitochondria", "morphometry", "bioimage analysis"]
 requires-python = ">=3.11"   # tomllib
 # Versions used for the paper are pinned in environment-render.yml / environment-stats.yml.
 dependencies = [
@@ -21,6 +22,11 @@ dependencies = [
 image = ["scipy", "scikit-image", "tifffile", "skan", "psutil"]
 # bayes / sensitivity steps
 bayes = ["pymc", "arviz"]
+
+[project.urls]
+Homepage = "https://github.com/paucabar/exm-mito-analysis"
+Repository = "https://github.com/paucabar/exm-mito-analysis"
+Issues = "https://github.com/paucabar/exm-mito-analysis/issues"
 
 [project.scripts]
 mitoexm = "mitoexm.cli:main"

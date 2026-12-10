@@ -5,7 +5,7 @@ import qupath.lib.regions.RegionRequest
 // annotation (classes named Cell1, Cell2, Cell3, ... -- draw one such
 // annotation per cell you want to keep in the analysis, covering roughly its
 // full extent with some margin; imprecise outlines are fine, see
-// assign_instances_to_cells() in mito-exm-render/utils.py for how overlap is
+// assign_instances_to_cells() in exm-mito-analysis mitoexm/segmentation.py for how overlap is
 // resolved downstream). Unlike the organelle exports, this is a MASKING layer
 // applied on top of already-predicted mito/nucleus instances, not training
 // data -- so it's exported at native resolution (downsample=1.0) to align

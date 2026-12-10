@@ -42,6 +42,7 @@ target_accept = 0.95                # 0.9 did not converge for elongation_index 
 random_seed = 0
 hdi_prob = 0.94
 sensitivity_target_accept = 0.95
+adequacy_max_rel_dev = 0.10        # bayes step fails if a model-implied cell mean is off by more than 10 %
 
 # One entry per analysed cell. The ORDER and cell_id values must stay as they are to reproduce
 # the paper's MCMC draws exactly (they set the row order and the random-effect index order).
