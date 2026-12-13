@@ -283,7 +283,7 @@ environment-*.yml, environment/   exact conda environments
 
 ## Citation
 
-See `CITATION.cff`. Release v1.0.0 is archived on Zenodo, https://doi.org/10.5281/zenodo.25073102
+See `CITATION.cff`. Release v1.1.0 is archived on Zenodo, https://doi.org/10.5281/zenodo.25150452
 (all versions: https://doi.org/10.5281/zenodo.25073101). Please also cite the article (reference to be
 added on publication).
 

@@ -30,6 +30,9 @@ keywords:
 doi: "10.5281/zenodo.25073101"                 # concept DOI (all versions)
 identifiers:
   - type: doi
+    value: "10.5281/zenodo.25150452"
+    description: "Zenodo archive of release v1.1.0"
+  - type: doi
     value: "10.5281/zenodo.25073102"
     description: "Zenodo archive of release v1.0.0"
 # Placeholder, to be filled in on publication:
