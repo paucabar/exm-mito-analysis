@@ -193,6 +193,7 @@ are in `mitoexm/constants.py`; the paper config lists them all.
 | `cell_mask_min_fragment_voxels` | 1000 | volume step: smaller stray fragments of a cell outline are dropped |
 | `max_memory_gb` | 20 | the image steps abort above this resident memory |
 | `[bayes]` | 2000 draws, 2000 tune, 4 chains, target_accept 0.95, seed 0, 94% HDI | PyMC NUTS settings |
+| `[bayes.metric_overrides.<metric>]` | sphericity: target_accept 0.99, tune 4000 | replaces `draws` / `tune` / `target_accept` for one model (see Known quirks) |
 | `adequacy_max_rel_dev` (`[bayes]`) | 0.10 | the `bayes` step fails if any model-implied cell mean deviates more than this fraction from the observed cell mean |
 
 ## Outputs
@@ -248,6 +249,16 @@ would change the numbers.
 - **Solidity model.** The Bayesian solidity model did not converge on the first-draft inputs;
   on the current inputs it converges (`converged = True` in the reference summary). It is
   fitted for completeness and not reported in the paper's main results.
+- **Sphericity sampler.** With the default settings (target_accept 0.95, tune 2000) the
+  sphericity Beta model showed divergent transitions and, for some random seeds, did not
+  converge. It is fitted with target_accept 0.99 and tune 4000
+  (`[bayes.metric_overrides.sphericity]`), which gives 0 divergences for every seed tested
+  (0-4) without moving the estimate (odds ratio 1.56-1.59 across seeds).
+- **Curated masks.** The reference is computed from the masks deposited in the data record,
+  which contain only the objects assigned to an annotated cell. Removing the other objects
+  changes how the flat watershed of `label_instances` breaks ties for a few border voxels
+  between touching mitochondria (14 objects of the three Control cells, volume changes
+  < 1 %); object counts are unchanged and per-cell totals change by < 0.001 %.
 - **Gamma models changed after the first draft.** The original scripts (commit `c97da69`) used
   a Gamma likelihood with a constant standard deviation. It failed the adequacy check
   (model-implied cell means up to 81 % off, effects shrunk towards no change) and was replaced

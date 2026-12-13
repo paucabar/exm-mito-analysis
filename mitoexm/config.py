@@ -15,7 +15,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .constants import BAYES_DEFAULTS, PAPER_DEFAULTS
+from .constants import BAYES_DEFAULTS, BAYES_OVERRIDE_KEYS, BAYES_PLAN, PAPER_DEFAULTS
 
 PATH_KEYS = {
     "semantic_dir": "per-sample folders with image.tif + labels/{mito,nucleus}.tif",
@@ -111,6 +111,14 @@ def load_config(config_path: str | Path, paths_file: str | Path | None = None) -
 
     params = _merge_known(PAPER_DEFAULTS, raw.get("parameters", {}), "parameters")
     bayes = _merge_known(BAYES_DEFAULTS, raw.get("bayes", {}), "bayes")
+    known_metrics = {m for m, _, _ in BAYES_PLAN}
+    for metric, over in bayes["metric_overrides"].items():
+        if metric not in known_metrics:
+            raise ConfigError(f"[bayes.metric_overrides]: unknown metric '{metric}' (models: {sorted(known_metrics)})")
+        bad = set(over) - set(BAYES_OVERRIDE_KEYS)
+        if bad:
+            raise ConfigError(f"[bayes.metric_overrides.{metric}]: unknown key(s) {sorted(bad)}; "
+                              f"allowed: {list(BAYES_OVERRIDE_KEYS)}")
     conditions = list(raw.get("conditions", []))
     if len(conditions) < 2:
         raise ConfigError("'conditions' must list at least two conditions (first = reference level)")

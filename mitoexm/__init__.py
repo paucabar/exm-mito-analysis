@@ -3,4 +3,4 @@
 Pipeline (see README.md): curated semantic masks -> instance labels -> naive-watershed
 splitting -> per-object features -> cell/nucleus volumes -> cell-level statistics.
 """
-__version__ = "1.0.0"
+__version__ = "1.1.0"

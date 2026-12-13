@@ -44,6 +44,14 @@ hdi_prob = 0.94
 sensitivity_target_accept = 0.95
 adequacy_max_rel_dev = 0.10        # bayes step fails if a model-implied cell mean is off by more than 10 %
 
+# Sphericity (Beta model) needs a more careful sampler: with target_accept 0.95 / tune 2000 it
+# showed divergent transitions (up to 254 per fit; 44 with the paper's seed) and did not converge
+# for some seeds; with 0.99 / 4000 it converges with 0 divergences for every seed tested (0-4)
+# and the estimate does not move (odds ratio 1.56-1.59 across seeds).
+[bayes.metric_overrides.sphericity]
+target_accept = 0.99
+tune = 4000
+
 # One entry per analysed cell. The ORDER and cell_id values must stay as they are to reproduce
 # the paper's MCMC draws exactly (they set the row order and the random-effect index order).
 # voxel_size_um = calibration stored in image.tif (expanded sample, before dividing by 4).

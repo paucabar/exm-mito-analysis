@@ -33,6 +33,28 @@ class TestPaperConfig(unittest.TestCase):
             with self.assertRaises(ConfigError):
                 load_config(p)
 
+    def test_sphericity_sampler_override(self):
+        from mitoexm.stats.bayes import _sampler
+        cfg = load_config(PAPER_CONFIG, REPO / "config" / "paths.example.toml")
+        self.assertEqual(cfg.bayes["metric_overrides"], {"sphericity": {"target_accept": 0.99, "tune": 4000}})
+        sph = _sampler(cfg, metric="sphericity")
+        self.assertEqual((sph["target_accept"], sph["tune"], sph["draws"]), (0.99, 4000, 2000))
+        for metric in ("skeleton_length_um", "elongation_index", "volume_um3", "solidity", "n_branches"):
+            other = _sampler(cfg, metric=metric)
+            self.assertEqual((other["target_accept"], other["tune"]), (0.95, 2000), metric)
+        # the elongation sensitivity refit keeps its explicit target_accept
+        self.assertEqual(_sampler(cfg, target_accept=0.95, metric=None)["target_accept"], 0.95)
+
+    def test_bad_metric_override_is_rejected(self):
+        for bad in ("[bayes.metric_overrides.not_a_metric]\ntune = 1\n",
+                    "[bayes.metric_overrides.solidity]\nchains = 2\n"):
+            text = PAPER_CONFIG.read_text(encoding="utf-8").replace("[[cells]]", bad + "\n[[cells]]", 1)
+            with tempfile.TemporaryDirectory() as d:
+                p = Path(d) / "c.toml"
+                p.write_text(text, encoding="utf-8")
+                with self.assertRaises(ConfigError):
+                    load_config(p)
+
     def test_voxel_size_helpers(self):
         self.assertTrue(voxel_size_matches({"x": 0.05, "y": 0.05, "z": 0.25}, 0.05, 0.25))
         self.assertFalse(voxel_size_matches({"x": 0.05, "y": 0.05, "z": 0.25}, 0.05, 0.26))

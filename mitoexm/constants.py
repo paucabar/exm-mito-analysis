@@ -57,7 +57,11 @@ BAYES_DEFAULTS = {
     # Adequacy check: the bayes step fails if any model-implied cell mean deviates more than
     # this fraction from the observed cell mean.
     "adequacy_max_rel_dev": 0.10,
+    # Per-model sampler settings that replace the ones above for one metric, e.g.
+    # {"sphericity": {"target_accept": 0.99, "tune": 4000}}. Allowed keys: BAYES_OVERRIDE_KEYS.
+    "metric_overrides": {},
 }
+BAYES_OVERRIDE_KEYS = ("draws", "tune", "target_accept")
 
 # Metrics analysed by each statistics step (order = output row order).
 PERMUTATION_OBJECT_METRICS = [

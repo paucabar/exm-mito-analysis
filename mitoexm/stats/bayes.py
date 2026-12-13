@@ -38,11 +38,17 @@ from ..constants import BAYES_PLAN
 from .permutation import load_object_tables
 
 
-def _sampler(cfg, target_accept=None) -> dict:
+def _sampler(cfg, target_accept=None, metric=None) -> dict:
+    """NUTS settings from [bayes]; [bayes.metric_overrides.<metric>] replaces draws / tune /
+    target_accept for that metric; an explicit ``target_accept`` (sensitivity refit) wins."""
     b = cfg.bayes
-    return dict(draws=b["draws"], tune=b["tune"], chains=b["chains"],
-                target_accept=b["target_accept"] if target_accept is None else target_accept,
-                progressbar=False, random_seed=b["random_seed"])
+    s = dict(draws=b["draws"], tune=b["tune"], chains=b["chains"], target_accept=b["target_accept"],
+             progressbar=False, random_seed=b["random_seed"])
+    if metric is not None:
+        s.update(b.get("metric_overrides", {}).get(metric, {}))
+    if target_accept is not None:
+        s["target_accept"] = target_accept
+    return s
 
 
 def _cell_indices(d, conditions):
@@ -213,8 +219,10 @@ def run_all(cfg, out_dir: Path, log) -> list[str]:
         f"({raw.groupby('condition')['cell'].nunique().to_dict()}); sampler {_sampler(cfg)}")
     failed = []
     for metric, family, link in BAYES_PLAN:
-        log(f"--- fitting {metric} ---")
-        trace, d, handling = FITTERS[family](raw, metric, cfg.conditions, _sampler(cfg))
+        sampler = _sampler(cfg, metric=metric)
+        log(f"--- fitting {metric} ---" + (f" (sampler override: {cfg.bayes['metric_overrides'][metric]})"
+                                             if metric in cfg.bayes.get("metric_overrides", {}) else ""))
+        trace, d, handling = FITTERS[family](raw, metric, cfg.conditions, sampler)
         check = cell_mean_check(trace, d, metric, link, cfg.conditions)
         check.to_csv(check_tsv, sep="\t", index=False, mode="a", header=not check_tsv.exists())
         row = summarize(trace, metric, family, link, len(d), handling, cfg, out_dir, log, check=check)

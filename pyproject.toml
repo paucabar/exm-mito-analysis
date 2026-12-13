@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mitoexm"
-version = "1.0.0"
+version = "1.1.0"
 description = "Per-mitochondrion and per-cell morphometry of 3D expansion-microscopy volumes"
 readme = "README.md"
 license = { text = "Apache-2.0" }
